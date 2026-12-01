@@ -1,5 +1,14 @@
 # Release Notes
 
+## Desktop v7.3.0 - Play stats
+
+- **New Stats view on the Plays tab:** your most played games (all time, this year, or the last 30 days; click a game to see its plays), each player's win rate, and plays by month for the last year.
+- **Search and filters on Stats:** search by game or player, filter by game and friend, and see how many plays match.
+- **Medals:** first, second and third place now get gold, silver and bronze medals on the Leaderboard, Dashboard and Stats.
+- **Fixed:** syncing a BoardGameGeek username with different capitalization no longer creates a second copy of the same collection. Collections that were already duplicated stay as they are until you clear one.
+
+---
+
 ## Play history for a game (Mobile v2.8.2, Desktop and Web v7.1.2)
 
 - **See when and how often you played a game.** Pick a game in the Plays filter and a summary line appears: "Played 6 times", the date last played and the date first played, or "Not played yet". The play log below is filtered to that game as before. Any game in your library can be picked, including ones with no plays.
