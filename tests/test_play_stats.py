@@ -141,6 +141,50 @@ class RecapCase(unittest.TestCase):
         e = rs.build_recap(self.plays(), self.GAMES, rs.Period("month", 2026, 2))
         self.assertEqual((e.plays, e.hours, e.games, e.top_games), (0, None, 0, []))
 
+    def test_tile_help(self):
+        import recap_stats as rs
+        r = rs.build_recap(self.plays(), self.GAMES, rs.Period("month", 2026, 10))
+        title, msg, rows = rs.tile_help("H-INDEX", r)
+        self.assertEqual(title, "H-index")
+        self.assertIn("your 2 most played games were each played 2 or more times", msg)
+        self.assertIn("counted only within Oct 2026", msg)
+        self.assertEqual(rows, [("Catan", "3 plays"), ("Azul", "2 plays")])
+        empty = rs.build_recap(self.plays(), self.GAMES, rs.Period("month", 2026, 2))
+        self.assertIn("It is 0 until", rs.tile_help("H-INDEX", empty)[1])
+        self.assertEqual(rs.tile_help("PLAYERS", empty)[2], [])
+        one = rs.Recap("Oct 2026", 3, 1, 1, 0, 1, None)
+        self.assertIn("not two games played twice or more", rs.tile_help("H-INDEX", one)[1])
+        for label in ("PLAYS", "GAMES", "PLAYERS", "NEW", "HOURS"):
+            self.assertGreater(len(rs.tile_help(label, r)[1]), 20, label)
+        self.assertIn("Oct 2026", rs.tile_help("PLAYS", r)[1])
+        self.assertIn("at least half", rs.tile_help("HOURS", r)[1])
+        # the lists behind the tiles
+        self.assertEqual(rs.tile_help("PLAYERS", r)[2], [("Tim", "5 plays"), ("Ann", "2 plays"), ("Sam", "2 plays")])
+        self.assertEqual(rs.tile_help("GAMES", r)[2], [("Catan", "3 plays"), ("Azul", "2 plays"), ("Brass", "1 play")])
+        self.assertEqual(rs.tile_help("NEW", r)[2], [("Azul", "2 plays")])
+        self.assertIsNone(rs.tile_help("PLAYS", r)[2])
+        self.assertIsNone(rs.tile_help("HOURS", r)[2])
+        self.assertEqual((len(r.all_games), len(r.player_list), len(r.new_game_list)), (3, 3, 1))
+        # a name repeated within a play (or in other capitals) counts once per play, first spelling kept
+        dup = rs.build_recap([self.p(1, 1, "2026-10-01", "Tim, tim, Sam"), self.p(2, 1, "2026-10-02", "TIM")],
+                             self.GAMES, rs.Period("month", 2026, 10))
+        self.assertEqual(dup.player_list, [{"name": "Tim", "plays": 2}, {"name": "Sam", "plays": 1}])
+        self.assertEqual(dup.players, 2)
+
+    def test_card_reports_tile_positions(self):
+        import recap_stats as rs
+        from recap_card import render_recap
+        root = Path(__file__).resolve().parent.parent / "assets"
+        r = rs.build_recap(self.plays(), self.GAMES, rs.Period("month", 2026, 10))
+        layout: dict = {}
+        img = render_recap(r, str(root / "powered-by-bgg.png"), str(root / "app-icon.png"), layout=layout)
+        tiles = layout["tiles"]
+        self.assertEqual([t[4] for t in tiles], ["PLAYS", "GAMES", "PLAYERS", "NEW", "H-INDEX"])   # no hours logged: tile left out
+        for x0, y0, x1, y1, _ in tiles:
+            self.assertTrue(0 <= x0 < x1 <= img.width and 0 <= y0 < y1 <= img.height)
+        self.assertGreater(tiles[3][1], tiles[0][1])             # second row sits below the first
+        self.assertGreater(tiles[1][0], tiles[0][2])             # tiles in a row don't overlap
+
     def test_periods(self):
         import recap_stats as rs
         self.assertEqual(rs.Period("month", 2026, 1).shift(-1), rs.Period("month", 2025, 12))

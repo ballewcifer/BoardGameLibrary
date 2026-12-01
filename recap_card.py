@@ -106,7 +106,10 @@ def _cover(canvas, x, y, w, h, game, rank_font_px):
     _center(d, (bx, by, bx + badge, by + badge), str(game["count"]), _font(_BLACK, int(badge * 0.5)), "#FFFFFF")
 
 
-def render_recap(recap: Recap, logo_path: str, icon_path: Optional[str] = None, theme: Optional[dict] = None) -> Image.Image:
+def render_recap(recap: Recap, logo_path: str, icon_path: Optional[str] = None, theme: Optional[dict] = None,
+                 layout: Optional[dict] = None) -> Image.Image:
+    """Draw the card. If `layout` is given it receives {"tiles": [(x0, y0, x1, y1, label), ...]} in
+    pixels of the returned image, so a preview can tell which number tile was clicked."""
     t = {**THEME, **(theme or {})}
     canvas = Image.new("RGB", (W, 8000), t["bg"])
     d = ImageDraw.Draw(canvas)
@@ -140,6 +143,8 @@ def render_recap(recap: Recap, logo_path: str, icon_path: Optional[str] = None, 
         ty = y + r * (th + GAP)
         for i, (num, lbl) in enumerate(row):
             x = PAD + i * (tw + GAP)
+            if layout is not None:
+                layout.setdefault("tiles", []).append((x, ty, x + tw, ty + th, lbl))
             d.rounded_rectangle((x, ty, x + tw, ty + th), radius=12 * S, fill=t["surface"], outline=t["line"], width=S)
             _center(d, (x, ty + 6 * S, x + tw, ty + 38 * S), num, _font(_BLACK, 24 * S), t["ink"])
             _center(d, (x, ty + 38 * S, x + tw, ty + 54 * S), lbl, _font(_BOLD, 10 * S), t["ink2"])

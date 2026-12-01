@@ -6431,7 +6431,8 @@ class App(tk.Tk):
         win.geometry("520x760")
         win.minsize(420, 480)
 
-        state = {"period": recap_stats.default_period(plays), "image": None, "photo": None}
+        state = {"period": recap_stats.default_period(plays), "image": None, "photo": None,
+                 "recap": None, "layout": {}}
         kind_var = tk.StringVar(value=state["period"].kind)
         label_var = tk.StringVar()
 
@@ -6460,20 +6461,79 @@ class App(tk.Tk):
         save_btn = ttk.Button(foot, text="Save as picture…")
         save_btn.pack(side="left")
         ttk.Button(foot, text="Close", style="Quiet.TButton", command=win.destroy).pack(side="right")
-        ttk.Label(foot, text="Game data and cover art: BoardGameGeek", style="Muted.TLabel"
+        ttk.Label(foot, text="Click a number to see what it means", style="Muted.TLabel"
                   ).pack(side="right", padx=12)
         win.bind("<Escape>", lambda *_: win.destroy())
+
+        def tile_at(event):
+            """The number tile under the mouse in the preview, or None."""
+            img = state["image"]
+            if img is None:
+                return None
+            k = img.width / 440
+            x, y = canvas.canvasx(event.x) * k, canvas.canvasy(event.y) * k
+            for x0, y0, x1, y1, label in state["layout"].get("tiles", []):
+                if x0 <= x <= x1 and y0 <= y <= y1:
+                    return label
+            return None
+
+        def show_detail(label: str) -> None:
+            """What a number means, plus the players / games behind it where there are some."""
+            recap = state["recap"]
+            title, message, rows = recap_stats.tile_help(label, recap)
+            dlg = tk.Toplevel(win)
+            dlg.title(title)
+            dlg.transient(win)
+            dlg.configure(bg=C_BG)
+            dlg.geometry("460x440" if rows is not None else "460x240")
+            dlg.minsize(380, 200)
+            ttk.Label(dlg, text=title, font=("Segoe UI", 14, "bold")).pack(anchor="w", padx=16, pady=(14, 4))
+            ttk.Label(dlg, text=message, wraplength=420, justify="left").pack(anchor="w", padx=16)
+            footer = ttk.Frame(dlg)
+            footer.pack(side="bottom", fill="x", padx=16, pady=12)
+            done = ttk.Button(footer, text="Done", command=dlg.destroy)
+            done.pack(side="right")
+            if rows is not None:
+                ttk.Label(dlg, style="Muted.TLabel",
+                          text=("None this period." if not rows else f"{len(rows)} in {recap.title}")
+                          ).pack(anchor="w", padx=16, pady=(12, 4))
+                frame = ttk.Frame(dlg)
+                frame.pack(fill="both", expand=True, padx=16)
+                tv = ttk.Treeview(frame, columns=("name", "note"), show="", selectmode="none")
+                tv.column("name", width=300, anchor="w")
+                tv.column("note", width=90, anchor="e")
+                sb = ttk.Scrollbar(frame, orient="vertical", command=tv.yview)
+                tv.configure(yscrollcommand=sb.set)
+                tv.pack(side="left", fill="both", expand=True)
+                sb.pack(side="right", fill="y")
+                for name, note in rows:
+                    tv.insert("", "end", values=(name, note))
+            dlg.bind("<Escape>", lambda *_: dlg.destroy())
+            dlg.grab_set()
+            done.focus_set()
+
+        def on_click(event) -> None:
+            label = tile_at(event)
+            if label and state["recap"] is not None:
+                show_detail(label)
+
+        canvas.bind("<Button-1>", on_click)
+        canvas.bind("<Motion>", lambda e: canvas.configure(cursor="hand2" if tile_at(e) else ""))
 
         def redraw() -> None:
             period = state["period"]
             recap = recap_stats.build_recap(plays, games, period)
+            layout: dict = {}
             try:
                 img = recap_card.render_recap(
-                    recap, _resource_path("assets/powered-by-bgg.png"), _resource_path("assets/app-icon.png"))
+                    recap, _resource_path("assets/powered-by-bgg.png"), _resource_path("assets/app-icon.png"),
+                    layout=layout)
             except Exception as e:                                   # a bad cover file shouldn't block the dialog
                 messagebox.showerror("Share a recap", f"Could not draw the recap card:\n{e}", parent=win)
                 return
             state["image"] = img
+            state["recap"] = recap
+            state["layout"] = layout
             label_var.set(period.title)
             today = datetime.now()
             latest = (period.year >= today.year) if period.kind == "year" else (

@@ -1,5 +1,11 @@
 # Release Notes
 
+## Desktop v7.4.1 - Click a recap number to see what it means
+
+- In the **Share recap...** preview, click any number tile for a plain-English definition and the lists behind it: **Players** shows each person with their play count, **Games** lists every game played, **New** lists the games first played that period, and **H-index** explains the measure (the most games you played at least that many times each) and shows the games that make up yours. The saved picture is unchanged.
+
+---
+
 ## Desktop v7.4.0 - Share a recap card, and a safety copy before upgrades
 
 - **Share a recap card.** On the Plays tab, Stats has a **Share recap...** button. Pick a month or a year and it draws a picture of your plays: totals (plays, games, players, new games, H-index, and hours), your most played games as cover art with a play count on each, plays per day or per month, and your top categories. Save it as a PNG to post or send. Cover art is shown whole, and the picture carries the "Powered by BGG" logo and a credit to BoardGameGeek, which BGG's terms require on anything shared publicly.
