@@ -27,6 +27,8 @@ import bgg
 import config
 import db
 import play_stats
+import recap_card
+import recap_stats
 
 # ── Secure credential storage ─────────────────────────────────────────────────
 # Layered approach:
@@ -753,6 +755,7 @@ class App(tk.Tk):
         if sys.platform == "win32":
             self.after(400, self._apply_win_taskbar_icon)
 
+        db.snapshot_before_upgrade(APP_VERSION)     # keep a copy of the library before a new version touches it
         db.init_db()
         IMAGES_DIR.mkdir(parents=True, exist_ok=True)
         self.settings = config.load()
@@ -6384,6 +6387,8 @@ class App(tk.Tk):
         self._stats_friend_cb.bind("<<ComboboxSelected>>", lambda *_: self._refresh_stats())
         ttk.Button(row2, text="Clear filters", style="Quiet.TButton",
                    command=self._stats_clear).pack(side="left", padx=(12, 0))
+        ttk.Button(row2, text="Share recap…",
+                   command=self._open_recap_dialog).pack(side="right")
         ttk.Label(bar, textvariable=self._stats_count_var, style="Muted.TLabel"
                   ).pack(anchor="w", pady=(6, 0))
 
@@ -6409,6 +6414,112 @@ class App(tk.Tk):
         if self._stats_after is not None:
             self.after_cancel(self._stats_after)
         self._stats_after = self.after(250, self._refresh_stats)
+
+    def _open_recap_dialog(self) -> None:
+        """Preview and save a shareable picture of one month's or year's plays."""
+        with db.connect() as c:
+            plays = db.list_plays(c)
+            games = db.list_games(c, owned_only=False)
+        if not plays:
+            messagebox.showinfo("Share a recap", "Log some plays first, then come back to share a recap.")
+            return
+
+        win = tk.Toplevel(self)
+        win.title("Share a recap")
+        win.transient(self)
+        win.configure(bg=C_BG)
+        win.geometry("520x760")
+        win.minsize(420, 480)
+
+        state = {"period": recap_stats.default_period(plays), "image": None, "photo": None}
+        kind_var = tk.StringVar(value=state["period"].kind)
+        label_var = tk.StringVar()
+
+        bar = ttk.Frame(win)
+        bar.pack(fill="x", padx=12, pady=(12, 6))
+        for text, val in (("Month", "month"), ("Year", "year")):
+            ttk.Radiobutton(bar, text=text, value=val, variable=kind_var, style="Toolbutton",
+                            command=lambda: set_kind()).pack(side="left", padx=(0, 6))
+        next_btn = ttk.Button(bar, text="▶", width=3, command=lambda: shift(1))
+        next_btn.pack(side="right")
+        ttk.Label(bar, textvariable=label_var, width=10, anchor="center",
+                  font=("Segoe UI", 11, "bold")).pack(side="right", padx=6)
+        ttk.Button(bar, text="◀", width=3, command=lambda: shift(-1)).pack(side="right")
+
+        body = ttk.Frame(win)
+        body.pack(fill="both", expand=True, padx=12)
+        vsb = ttk.Scrollbar(body, orient="vertical")
+        vsb.pack(side="right", fill="y")
+        canvas = tk.Canvas(body, bg=C_BG, highlightthickness=0, yscrollcommand=vsb.set)
+        canvas.pack(side="left", fill="both", expand=True)
+        vsb.configure(command=canvas.yview)
+        canvas.bind("<MouseWheel>", lambda e: canvas.yview_scroll(-1 * (e.delta // 120 or (1 if e.delta > 0 else -1)), "units"))
+
+        foot = ttk.Frame(win)
+        foot.pack(fill="x", padx=12, pady=12)
+        save_btn = ttk.Button(foot, text="Save as picture…")
+        save_btn.pack(side="left")
+        ttk.Button(foot, text="Close", style="Quiet.TButton", command=win.destroy).pack(side="right")
+        ttk.Label(foot, text="Game data and cover art: BoardGameGeek", style="Muted.TLabel"
+                  ).pack(side="right", padx=12)
+        win.bind("<Escape>", lambda *_: win.destroy())
+
+        def redraw() -> None:
+            period = state["period"]
+            recap = recap_stats.build_recap(plays, games, period)
+            try:
+                img = recap_card.render_recap(
+                    recap, _resource_path("assets/powered-by-bgg.png"), _resource_path("assets/app-icon.png"))
+            except Exception as e:                                   # a bad cover file shouldn't block the dialog
+                messagebox.showerror("Share a recap", f"Could not draw the recap card:\n{e}", parent=win)
+                return
+            state["image"] = img
+            label_var.set(period.title)
+            today = datetime.now()
+            latest = (period.year >= today.year) if period.kind == "year" else (
+                period.year * 12 + period.month >= today.year * 12 + today.month)
+            next_btn.state(["disabled"] if latest else ["!disabled"])
+            save_btn.state(["!disabled"] if recap.plays else ["disabled"])
+            shown = img.resize((440, round(img.height * 440 / img.width)), Image.LANCZOS)
+            state["photo"] = ImageTk.PhotoImage(shown)
+            canvas.delete("all")
+            canvas.create_image(0, 0, anchor="nw", image=state["photo"])
+            canvas.configure(scrollregion=(0, 0, 440, shown.height))
+            canvas.yview_moveto(0)
+
+        def shift(delta: int) -> None:
+            state["period"] = state["period"].shift(delta)
+            redraw()
+
+        def set_kind() -> None:
+            p = state["period"]
+            if kind_var.get() == p.kind:
+                return
+            if kind_var.get() == "year":
+                state["period"] = recap_stats.Period("year", p.year)
+            else:
+                state["period"] = recap_stats.default_period(plays)
+            redraw()
+
+        def save() -> None:
+            img = state["image"]
+            if img is None:
+                return
+            path = filedialog.asksaveasfilename(
+                parent=win, defaultextension=".png", filetypes=[("PNG picture", "*.png")],
+                initialfile=f"BoardGameLibrary-recap-{state['period'].title.replace(' ', '-')}.png",
+                title="Save recap picture")
+            if not path:
+                return
+            try:
+                img.save(path, "PNG")
+            except OSError as e:
+                messagebox.showerror("Share a recap", f"Could not save the picture:\n{e}", parent=win)
+                return
+            self.status(f"Saved the {state['period'].title} recap to {path}")
+
+        save_btn.configure(command=save)
+        redraw()
 
     def _stats_clear(self) -> None:
         self._stats_period.set("all")

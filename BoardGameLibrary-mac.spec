@@ -17,6 +17,9 @@ a = Analysis(
         # both are plain package data PyInstaller's static analysis won't find on its own.
         *collect_data_files('tkcalendar'),
         *collect_data_files('babel'),
+        # Recap card: the Powered by BGG logo BoardGameGeek's terms require, and the app icon.
+        ('assets/powered-by-bgg.png', 'assets'),
+        ('assets/app-icon.png', 'assets'),
     ],
     hiddenimports=[
         'PIL._tkinter_finder',

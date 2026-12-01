@@ -146,6 +146,39 @@ def connect(db_path: Path = DB_PATH) -> Iterator[sqlite3.Connection]:
         conn.close()
 
 
+def snapshot_before_upgrade(version: str, db_path: Path = DB_PATH, keep: int = 5) -> Optional[Path]:
+    """Copy the library to backups/ the first time a new app version starts, before any
+    migration runs, so an upgrade can always be undone by hand. Keeps the newest `keep`
+    snapshots. Never raises: a failed snapshot must not stop the app from starting, and
+    it is retried on the next launch because the version marker is only written on success."""
+    try:
+        db_path = Path(db_path)
+        marker = db_path.parent / "last_run_version.txt"
+        if marker.exists() and marker.read_text(encoding="utf-8").strip() == version:
+            return None
+        dest = None
+        if db_path.exists() and db_path.stat().st_size > 0:
+            folder = db_path.parent / "backups"
+            folder.mkdir(exist_ok=True)
+            stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+            dest = folder / f"library-before-v{version}-{stamp}.db"
+            src = sqlite3.connect(db_path)
+            try:
+                out = sqlite3.connect(dest)
+                try:
+                    src.backup(out)
+                finally:
+                    out.close()
+            finally:
+                src.close()
+            for old in sorted(folder.glob("library-before-v*.db"), key=lambda p: p.stat().st_mtime)[:-keep]:
+                old.unlink()
+        marker.write_text(version, encoding="utf-8")
+        return dest
+    except Exception:
+        return None
+
+
 def init_db(db_path: Path = DB_PATH) -> None:
     with connect(db_path) as c:
         c.executescript(SCHEMA)

@@ -1,5 +1,13 @@
 # Release Notes
 
+## Desktop v7.4.0 - Share a recap card, and a safety copy before upgrades
+
+- **Share a recap card.** On the Plays tab, Stats has a **Share recap...** button. Pick a month or a year and it draws a picture of your plays: totals (plays, games, players, new games, H-index, and hours), your most played games as cover art with a play count on each, plays per day or per month, and your top categories. Save it as a PNG to post or send. Cover art is shown whole, and the picture carries the "Powered by BGG" logo and a credit to BoardGameGeek, which BGG's terms require on anything shared publicly.
+- Tiles with no data are left out instead of shown empty. **Hours** only appears when at least half of that period's plays have a duration, since a total from a few logged plays would badly undercount.
+- **A safety copy before upgrades.** The first time a new version starts, it saves a copy of your library to a `backups` folder next to your data (the newest five are kept) before touching anything. Nothing in this release changes how plays, loans, friends or collections are stored, and an automated test upgrades an older-style library and checks every value is unchanged.
+
+---
+
 ## Desktop v7.3.0 - Play stats
 
 - **New Stats view on the Plays tab:** your most played games (all time, this year, or the last 30 days; click a game to see its plays), each player's win rate, and plays by month for the last year.

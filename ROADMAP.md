@@ -21,6 +21,7 @@ Status legend: ✅ done · 🔜 next · 💡 idea
 
 ## Play tracking & stats (close the gap with BG Stats)
 - ✅ Play log + win leaderboard; winner picked from listed players
+- ✅ **Share recap…** card for a month or year (desktop v7.4.0, mobile v2.9.0); a Locations tile needs a location field on plays
 - ✅ **Stats** view on the Plays tab: most played games (all time / this year / last 30 days), win rate per player, plays by month, with search and Game / Friend / period filters (desktop v7.3.0, mobile v2.8.5)
 - 💡 Scoring **categories / rounds**, cooperative & team results
 - 💡 Per game-and-player **charts**, H-index, win-rate trends

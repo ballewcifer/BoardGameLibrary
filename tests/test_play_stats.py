@@ -4,6 +4,7 @@ Run from the repo root:  python -m unittest discover -s tests -v
 """
 from __future__ import annotations
 
+import sqlite3
 import sys
 import tempfile
 import unittest
@@ -85,6 +86,136 @@ class PlayFilterCase(unittest.TestCase):
         self.assertEqual([(g["name"], g["count"]) for g in ps.most_played_games(azul)], [("Azul", 2)])
         self.assertEqual([(r["name"], r["plays"], r["wins"]) for r in ps.player_records(azul)],
                          [("Ann", 2, 1), ("Tim", 2, 1)])               # tie -> name A-Z
+
+
+class RecapCase(unittest.TestCase):
+    GAMES = [
+        {"bgg_id": 1, "name": "Catan", "categories": "Economic, Negotiation", "image_path": "c.jpg"},
+        {"bgg_id": 2, "name": "Azul", "categories": "Abstract, Puzzle", "image_path": None},
+        {"bgg_id": 3, "name": "Brass", "categories": "Economic", "image_path": None},
+        {"bgg_id": 4, "name": "Old", "categories": "Card Game", "image_path": None},
+    ]
+
+    @staticmethod
+    def p(pid, gid, played_at, players="", minutes=None):
+        return {"id": pid, "game_id": gid, "game_name": None, "played_at": played_at,
+                "player_names": players, "winner": "", "duration_minutes": minutes}
+
+    def plays(self):
+        p = self.p
+        return [p(1, 1, "2026-10-01", "Tim, Sam", 60), p(2, 1, "2026-10-05", "tim, Ann", 90),
+                p(3, 1, "2026-10-31", "Tim"), p(4, 2, "2026-10-05", "Tim, Sam"),
+                p(5, 2, "2026-10-20T09:00:00", "Tim"), p(6, 3, "2026-10-20", "Ann"),
+                p(7, 4, "2026-09-30", "Tim"), p(8, 3, "2026-09-15", "Tim"), p(9, 1, "2025-12-31", "Tim")]
+
+    def test_h_index(self):
+        from recap_stats import h_index
+        self.assertEqual(h_index([32, 6, 6, 5, 5, 5, 4, 4]), 5)
+        self.assertEqual(h_index([]), 0)
+        self.assertEqual(h_index([1, 1, 1]), 1)
+        self.assertEqual(h_index([3, 3, 3]), 3)
+
+    def test_month_recap(self):
+        import recap_stats as rs
+        r = rs.build_recap(self.plays(), self.GAMES, rs.Period("month", 2026, 10))
+        self.assertEqual((r.title, r.plays, r.games, r.players, r.new_games, r.h_index, r.hours),
+                         ("Oct 2026", 6, 3, 3, 1, 2, None))   # only 2 of 6 plays have a duration: hidden
+        more = [dict(p, duration_minutes=30) if p["id"] in (3, 4, 5) else p for p in self.plays()]
+        self.assertEqual(rs.build_recap(more, self.GAMES, rs.Period("month", 2026, 10)).hours, 4.0)
+        none = [dict(p, duration_minutes=None) for p in self.plays()]
+        self.assertIsNone(rs.build_recap(none, self.GAMES, rs.Period("month", 2026, 10)).hours)
+        self.assertEqual([(g["name"], g["count"]) for g in r.top_games], [("Catan", 3), ("Azul", 2), ("Brass", 1)])
+        self.assertEqual(r.top_games[0]["image_path"], "c.jpg")
+        self.assertEqual(len(r.bars), 31)
+        self.assertEqual([r.bars[i]["count"] for i in (0, 4, 19, 30)], [1, 2, 2, 1])
+        self.assertEqual(r.bars_title, "Plays per day")
+        self.assertEqual([(c["name"], c["games"], c["pct"]) for c in r.categories],
+                         [("Economic", 2, 67), ("Abstract", 1, 33), ("Negotiation", 1, 33), ("Puzzle", 1, 33)])
+        self.assertEqual(r.category_count, 4)
+
+    def test_year_and_empty(self):
+        import recap_stats as rs
+        y = rs.build_recap(self.plays(), self.GAMES, rs.Period("year", 2026))
+        self.assertEqual((y.title, y.plays, len(y.bars), y.bars[9]["count"], y.bars[8]["count"], y.new_games),
+                         ("2026", 8, 12, 6, 2, 3))
+        e = rs.build_recap(self.plays(), self.GAMES, rs.Period("month", 2026, 2))
+        self.assertEqual((e.plays, e.hours, e.games, e.top_games), (0, None, 0, []))
+
+    def test_periods(self):
+        import recap_stats as rs
+        self.assertEqual(rs.Period("month", 2026, 1).shift(-1), rs.Period("month", 2025, 12))
+        self.assertEqual(rs.Period("month", 2026, 12).shift(1), rs.Period("month", 2027, 1))
+        self.assertEqual(rs.Period("year", 2026).shift(-1), rs.Period("year", 2025))
+        self.assertEqual(rs.Period("month", 2026, 12).range(), ("2026-12-01", "2027-01-01"))
+        oct_ = rs.Period("month", 2026, 10)
+        self.assertEqual(rs.default_period(self.plays(), date(2026, 10, 15)), oct_)
+        self.assertEqual(rs.default_period(self.plays(), date(2027, 4, 1)), oct_)
+        self.assertEqual(rs.default_period([], date(2027, 4, 1)), rs.Period("month", 2027, 4))
+
+
+class UpgradeSafetyCase(unittest.TestCase):
+    """An app update must never lose or change data already in the library."""
+
+    def _old_library(self, path):
+        """A library as an old version left it: only the original tables and columns."""
+        con = sqlite3.connect(path)
+        try:
+            con.executescript(db.SCHEMA)      # SCHEMA is the original layout; later columns are added by MIGRATIONS
+            con.execute("PRAGMA foreign_keys = ON")
+            con.execute("INSERT INTO games (bgg_id, name, own) VALUES (1, 'Catan', 1), (2, 'Azul', 1)")
+            con.execute("INSERT INTO users (first_name, last_name, created_at) VALUES "
+                        "('Tim', 'B', '2026-09-01T00:00:00'), ('Sam', 'N', '2026-09-01T00:00:00')")
+            con.execute("INSERT INTO plays (game_id, played_at, player_names, winner, notes) VALUES "
+                        "(1, '2026-10-01', 'Tim, Sam', 'Tim', 'close one'), (1, '2026-10-05', 'Tim', '', ''), "
+                        "(2, '2026-10-06', 'Sam, Tim', 'Sam', 'x')")
+            con.execute("INSERT INTO loans (game_id, user_id, checked_out_at) VALUES (1, 2, '2026-10-02T10:00:00')")
+            con.commit()
+        finally:
+            con.close()
+
+    @staticmethod
+    def _dump(path):
+        con = sqlite3.connect(path)
+        con.row_factory = sqlite3.Row
+        out = {t: [dict(r) for r in con.execute(f"SELECT * FROM {t} ORDER BY 1")]
+               for t in ("games", "users", "plays", "loans")}
+        con.close()
+        return out
+
+    def test_upgrade_keeps_every_row_and_value(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "library.db"
+            self._old_library(path)
+            before = self._dump(path)
+            db.init_db(path)
+            db.init_db(path)                   # and again: migrations must be repeatable
+            after = self._dump(path)
+            for table, rows in before.items():
+                self.assertEqual(len(after[table]), len(rows), table)
+                for old, new in zip(rows, after[table]):
+                    for col, val in old.items():            # every old value is untouched; new columns are extra
+                        self.assertEqual(new[col], val, f"{table}.{col}")
+            self.assertEqual(len(after["plays"]), 3)
+
+    def test_snapshot_on_first_run_of_a_new_version(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "library.db"
+            self._old_library(path)
+            snap = db.snapshot_before_upgrade("9.9.0", path)
+            self.assertIsNotNone(snap)
+            self.assertEqual(self._dump(snap)["plays"], self._dump(path)["plays"])
+            self.assertIsNone(db.snapshot_before_upgrade("9.9.0", path))          # same version: nothing new
+            self.assertEqual(len(list((Path(tmp) / "backups").glob("*.db"))), 1)
+
+    def test_snapshots_are_pruned_and_failures_are_harmless(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "library.db"
+            self._old_library(path)
+            for i in range(8):
+                db.snapshot_before_upgrade(f"1.0.{i}", path, keep=3)
+            self.assertEqual(len(list((Path(tmp) / "backups").glob("*.db"))), 3)
+            self.assertIsNone(db.snapshot_before_upgrade("2.0.0", Path(tmp) / "missing" / "library.db"))   # no DB, no folder: no error
+            self.assertIsNone(db.snapshot_before_upgrade("2.0.0", Path(tmp)))                              # a path that is not a file: no error
 
 
 class CollectionCaseCase(unittest.TestCase):
