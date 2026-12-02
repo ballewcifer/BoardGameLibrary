@@ -14,6 +14,8 @@ icon.icns
 library.db
 settings.json
 images/
+backups/
+last_run_version.txt
 
 # App secrets — token lives here, never in tracked source
 _secrets.py
