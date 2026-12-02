@@ -1459,6 +1459,9 @@ class App(tk.Tk):
             active.append(("Tag", v, lambda _v=v: self.tag_filter_var.set("Any")))
         if self.unplayed_filter_var.get():
             active.append(("Not played yet", "on", lambda: self.unplayed_filter_var.set(False)))
+        if self.coop_filter_var.get() != "Any":
+            v = self.coop_filter_var.get()
+            active.append(("Type", v, lambda: self.coop_filter_var.set("Any")))
         if self.collection_status_labels != {"All"}:
             v = (next(iter(self.collection_status_labels))
                  if len(self.collection_status_labels) == 1
@@ -6485,7 +6488,6 @@ class App(tk.Tk):
             dlg.title(title)
             dlg.transient(win)
             dlg.configure(bg=C_BG)
-            dlg.geometry("460x440" if rows is not None else "460x240")
             dlg.minsize(380, 200)
             ttk.Label(dlg, text=title, font=("Segoe UI", 14, "bold")).pack(anchor="w", padx=16, pady=(14, 4))
             ttk.Label(dlg, text=message, wraplength=420, justify="left").pack(anchor="w", padx=16)
@@ -6499,7 +6501,8 @@ class App(tk.Tk):
                           ).pack(anchor="w", padx=16, pady=(12, 4))
                 frame = ttk.Frame(dlg)
                 frame.pack(fill="both", expand=True, padx=16)
-                tv = ttk.Treeview(frame, columns=("name", "note"), show="", selectmode="none")
+                tv = ttk.Treeview(frame, columns=("name", "note"), show="", selectmode="none",
+                                  height=max(1, min(len(rows), 8)))
                 tv.column("name", width=300, anchor="w")
                 tv.column("note", width=90, anchor="e")
                 sb = ttk.Scrollbar(frame, orient="vertical", command=tv.yview)
@@ -6508,6 +6511,9 @@ class App(tk.Tk):
                 sb.pack(side="right", fill="y")
                 for name, note in rows:
                     tv.insert("", "end", values=(name, note))
+            # Size to the contents, whatever the text length or display scaling, so the list is never squeezed out.
+            dlg.update_idletasks()
+            dlg.geometry(f"{max(460, dlg.winfo_reqwidth())}x{min(dlg.winfo_reqheight(), dlg.winfo_screenheight() - 120)}")
             dlg.bind("<Escape>", lambda *_: dlg.destroy())
             dlg.grab_set()
             done.focus_set()
@@ -6919,11 +6925,12 @@ class App(tk.Tk):
         if getattr(self, "_stats_showing", False):
             self._refresh_stats()
 
-    def on_log_play(self, game, *, play=None) -> None:
+    def on_log_play(self, game, *, play=None, on_saved=None) -> None:
         """Open the Log Play dialog.
 
-        game  — pre-select this game in the dropdown (or None for first game).
-        play  — if given (a plays DB row), pre-fill all fields for editing.
+        game     — pre-select this game in the dropdown (or None for first game).
+        play     — if given (a plays DB row), pre-fill all fields for editing.
+        on_saved — called after the play is saved, for a window that shows play details.
         """
         with db.connect() as c:
             all_games = db.list_games(c, owned_only=False)
@@ -7162,6 +7169,8 @@ class App(tk.Tk):
             self.refresh_members()   # players typed here may have been auto-added as members
             action = "Updated" if editing else "Logged"
             self.status(f"{action} play for {game_var.get()}.")
+            if on_saved:
+                on_saved()
             # Optionally sync to BGG — password is used once and never stored
             if not editing and post_to_bgg and bgg_username:
                 if bgg_pw:
@@ -7262,8 +7271,19 @@ class App(tk.Tk):
         tk.Frame(bottom, bg=C_PALE, height=1).pack(fill="x")
         action_row = ttk.Frame(bottom, padding=(8, 6))
         action_row.pack(fill="x")
+        def reopen_details() -> None:
+            """Redraw this window after a play is logged: the play line and 'Not played yet' change."""
+            if not win.winfo_exists():
+                return
+            with db.connect() as c:
+                fresh = db.get_game(c, game["bgg_id"])
+            win.destroy()
+            if fresh:
+                self.show_details(fresh)
+
         ttk.Button(action_row, text="Log Play",
-                   command=lambda: self.on_log_play(game)).pack(side="left", padx=(2, 4))
+                   command=lambda: self.on_log_play(game, on_saved=reopen_details)
+                   ).pack(side="left", padx=(2, 4))
         ttk.Button(action_row, text="Set Image…",
                    command=lambda: self.on_set_image(game, refresh_callback=win.destroy)
                    ).pack(side="left")
@@ -7914,7 +7934,19 @@ class App(tk.Tk):
                     self._collection_sig = None
                     self.refresh_all()
                     self.status("Backup imported.")
-                    messagebox.showinfo("Import complete", db.summarize_import(counts))
+                    # A JSON backup carries image web addresses, not the picture files: fetch any missing covers.
+                    with db.connect() as c:
+                        missing = [
+                            r["bgg_id"] for r in c.execute("SELECT bgg_id, image_url, thumbnail_url, image_path FROM games")
+                            if (r["bgg_id"] > 0 or r["image_url"] or r["thumbnail_url"])
+                            and not (r["image_path"] and Path(r["image_path"]).exists())
+                        ]
+                    summary = db.summarize_import(counts)
+                    if missing:
+                        summary += (f"\n\nDownloading {len(missing)} cover image{'s' if len(missing) != 1 else ''} "
+                                    "in the background.")
+                        threading.Thread(target=self._fetch_and_cache_images_bg, args=(missing,), daemon=True).start()
+                    messagebox.showinfo("Import complete", summary)
 
                 self.after(0, _finish)
             except Exception as exc:

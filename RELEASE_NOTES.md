@@ -1,5 +1,14 @@
 # Release Notes
 
+## Desktop v7.4.2 - Small fixes
+
+- After logging a play from a game's details window, the window refreshes right away.
+- Importing a backup (for example from the phone app) now downloads cover images for the new games in the background.
+- The **Type** filter (such as Cooperative) now shows as an applied filter you can remove.
+- In the recap's number details, the window sizes itself to fit the whole list.
+
+---
+
 ## Desktop v7.4.1 - Click a recap number to see what it means
 
 - In the **Share recap...** preview, click any number tile for a plain-English definition and the lists behind it: **Players** shows each person with their play count, **Games** lists every game played, **New** lists the games first played that period, and **H-index** explains the measure (the most games you played at least that many times each) and shows the games that make up yours. The saved picture is unchanged.
