@@ -100,6 +100,15 @@ document.addEventListener('keydown', e => {
   }
 });
 
+// Dashboard quick actions link here as ?open=<modal id>, e.g. /games?open=modal-random.
+document.addEventListener('DOMContentLoaded', () => {
+  const id = new URLSearchParams(location.search).get('open');
+  if (!id || !/^modal-[a-z-]+$/.test(id) || !document.getElementById(id)) return;
+  if (id === 'modal-log-play' && typeof openLogPlay === 'function') openLogPlay();
+  else openModal(id);
+  history.replaceState(null, '', location.pathname);   // so a refresh doesn't reopen it
+});
+
 // ── BGG game search ────────────────────────────────────────────────────────
 
 // Renders a list of BGG search results as keyboard-and-screen-reader-accessible
@@ -107,7 +116,17 @@ document.addEventListener('keydown', e => {
 // Add Game modal and the Log Play "search BGG" flow.
 function renderSearchResults(container, items, onSelect, extraHint) {
   container.innerHTML = '';
+  let lastSection = null;
   items.forEach(g => {
+    if (g.section && g.section !== lastSection) {
+      lastSection = g.section;
+      const h = document.createElement('div');
+      h.className = 'search-section-heading';
+      h.setAttribute('role', 'heading');
+      h.setAttribute('aria-level', '4');
+      h.textContent = g.section;
+      container.appendChild(h);
+    }
     const div = document.createElement('div');
     div.className = 'search-result-item';
     div.setAttribute('role', 'button');

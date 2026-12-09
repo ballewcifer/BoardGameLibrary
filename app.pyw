@@ -245,11 +245,11 @@ THEMES: dict = {
     "Classic Navy": {"navy900": "#0E2A47", "navy800": "#13395F", "navy700": "#1B4B79",
                      "blue600": "#1366C9", "blue700": "#0F52A3", "blue800": "#0B3F80", "blue050": "#E7F0FB"},
     "Ocean":        {"navy900": "#0A2A43", "navy800": "#0E3D5F", "navy700": "#12527E",
-                     "blue600": "#1488D6", "blue700": "#106BA8", "blue800": "#0C527F", "blue050": "#E4F1FB"},
+                     "blue600": "#1070AF", "blue700": "#0D5C90", "blue800": "#0A4A74", "blue050": "#E4F1FB"},
     "Teal":         {"navy900": "#0B2E33", "navy800": "#10464D", "navy700": "#155E67",
-                     "blue600": "#0E8C99", "blue700": "#0B6E78", "blue800": "#08545C", "blue050": "#E4F4F5"},
+                     "blue600": "#0C7782", "blue700": "#095F68", "blue800": "#074A51", "blue050": "#E4F4F5"},
     "Forest":       {"navy900": "#10331F", "navy800": "#16492C", "navy700": "#1C5E39",
-                     "blue600": "#1F8A4C", "blue700": "#176B3A", "blue800": "#11512C", "blue050": "#E6F4EA"},
+                     "blue600": "#1C7C44", "blue700": "#166235", "blue800": "#114C29", "blue050": "#E6F4EA"},
     "Slate":        {"navy900": "#1C2530", "navy800": "#2A3744", "navy700": "#384857",
                      "blue600": "#3D6FA5", "blue700": "#305885", "blue800": "#244468", "blue050": "#E9EFF6"},
     "Indigo":       {"navy900": "#1A1F4E", "navy800": "#262C6E", "navy700": "#33398E",
@@ -261,7 +261,7 @@ THEMES: dict = {
     "Crimson":      {"navy900": "#3F0F15", "navy800": "#5E171F", "navy700": "#7D202B",
                      "blue600": "#C62434", "blue700": "#9C1C29", "blue800": "#79151F", "blue050": "#FBE8EA"},
     "Bronze":       {"navy900": "#3A2A0E", "navy800": "#574016", "navy700": "#74561E",
-                     "blue600": "#B5832A", "blue700": "#8E6620", "blue800": "#6E4F19", "blue050": "#F7EFDF"},
+                     "blue600": "#8B6520", "blue700": "#70501A", "blue800": "#563F14", "blue050": "#F7EFDF"},
     # Accessible: maximum contrast (black bar + vivid blue accent)
     "High Contrast":     {"navy900": "#000000", "navy800": "#1A1A1A", "navy700": "#333333",
                           "blue600": "#0B57D0", "blue700": "#0842A0", "blue800": "#063078", "blue050": "#E8F0FE"},
@@ -1112,7 +1112,7 @@ class App(tk.Tk):
         lib_menu.add_separator()
         lib_menu.add_command(label="Add Game from BGG…", command=self.on_add_game)
         lib_menu.add_command(label="Add Game Manually…", command=self.on_add_game_manual)
-        lib_menu.add_command(label="Pick a Random Game…", command=self.on_random_game)
+        lib_menu.add_command(label="Game Picker…", command=self.on_random_game)
 
         # ── View ──────────────────────────────────────────────────────────────
         view_menu = tk.Menu(menubar)
@@ -1770,6 +1770,22 @@ class App(tk.Tk):
         stat_card(cards_row, "Total Plays", summary["total_plays"],   C_CARDS[1], tab=self.plays_tab)
         stat_card(cards_row, "Friends",     summary["total_members"], C_CARDS[2], tab=self.members_tab)
         stat_card(cards_row, "Checked Out", summary["checked_out"],   C_CARDS[3], tab=self.history_tab)
+
+        # ── quick actions ────────────────────────────────────────────────────
+        section(inner, "Quick actions")
+        qa = tk.Frame(inner, bg=C_BG)
+        qa.pack(fill="x")
+        _actions = [
+            ("🏆  Log a play",   lambda: self.on_log_play(None)),
+            ("🎲  Game Picker",  self.on_random_game),
+            ("➕  Add a game",   self.on_add_game),
+            ("👤  Add a friend", self.on_add_member),
+        ]
+        if summary["total_plays"]:
+            _actions.append(("📅  Recap", self._open_recap_dialog))
+        for _txt, _cmd in _actions:
+            ttk.Button(qa, text=_txt, style="Ghost.TButton", command=_cmd).pack(
+                side="left", padx=(0, self.SP["sm"]))
 
         # ── currently checked out ────────────────────────────────────────────
         section(inner, "Currently Checked Out")
@@ -5074,9 +5090,9 @@ class App(tk.Tk):
         ).start()
 
     def on_random_game(self) -> None:
-        """Pick a random game from the library, filtered by simple criteria."""
+        """Game Picker: suggest one game from the library that fits the chosen criteria."""
         win = tk.Toplevel(self)
-        win.title("Pick a Random Game")
+        win.title("Game Picker")
         win.transient(self)
         win.resizable(False, False)
         win.configure(bg=C_BG)
@@ -5084,7 +5100,7 @@ class App(tk.Tk):
         frame = ttk.Frame(win, padding=16)
         frame.pack(fill="both", expand=True)
 
-        ttk.Label(frame, text="🎲  Pick a Random Game",
+        ttk.Label(frame, text="🎲  Game Picker",
                   font=("Segoe UI", 13, "bold")).grid(row=0, column=0, columnspan=2,
                                                        sticky="w", pady=(0, 10))
 
@@ -5187,7 +5203,8 @@ class App(tk.Tk):
                         "SELECT game_id FROM loans WHERE returned_at IS NULL")
                 }
             pool = [g for g in games
-                    if self._collection_pass(g["bgg_id"]) and _matches(g, open_ids)]
+                    if not db.is_expansion_or_promo(g["name"], g["is_expansion"])
+                    and self._collection_pass(g["bgg_id"]) and _matches(g, open_ids)]
             if not pool:
                 picked[0] = None
                 result_name.set("No games match those criteria.")
@@ -5215,6 +5232,7 @@ class App(tk.Tk):
                 bits.append("⬤ checked out")
             result_meta.set(" · ".join(bits))
             open_btn.state(["!disabled"])
+            pick_btn.configure(text="🎲  Pick again")
 
         def open_details() -> None:
             if picked[0] is not None:
@@ -5230,7 +5248,8 @@ class App(tk.Tk):
                               command=open_details)
         open_btn.pack(side="left", padx=(0, 6))
         open_btn.state(["disabled"])
-        ttk.Button(btn_row, text="🎲  Pick", command=pick).pack(side="left")
+        pick_btn = ttk.Button(btn_row, text="🎲  Pick", command=pick)
+        pick_btn.pack(side="left")
 
         win.bind("<Escape>", lambda *_: win.destroy())
         win.grab_set()
@@ -5280,7 +5299,8 @@ class App(tk.Tk):
         add_btn = ttk.Button(btn_frame, text="Add Selected →", state="disabled")
         add_btn.pack(side="right")
 
-        results: list[tuple[int, str, Optional[int]]] = []
+        # One entry per listbox row: a (bgg_id, name, year) result, or None for a section heading.
+        results: list = []
 
         def do_search(*_) -> None:
             q = query_var.get().strip()
@@ -5295,33 +5315,47 @@ class App(tk.Tk):
             def _bg():
                 try:
                     tok = bgg.BGG_APP_TOKEN
-                    found = bgg.search_games(q, token=tok)
+                    found = bgg.search_games_grouped(q, token=tok)
                 except Exception as exc:
                     self.after(0, lambda: status_var.set(f"Search failed: {exc}"))
                     self.after(0, lambda: search_btn.configure(state="normal"))
                     return
                 self.after(0, lambda f=found: _show(f))
 
-            def _show(found):
-                results.extend(found)
-                for _, name, year in found:
-                    lb.insert("end", f"{name}  ({year})" if year else name)
-                n = len(found)
+            def _show(sections):
+                n = 0
+                first = None
+                for title, rows in sections:
+                    results.append(None)
+                    lb.insert("end", f"—  {title.upper()}  —")
+                    lb.itemconfigure("end", background=C_BLUE_050, foreground=C_BLUE_700,
+                                     selectbackground=C_BLUE_050, selectforeground=C_BLUE_700)
+                    for row in rows:
+                        results.append(row)
+                        _, name, year = row
+                        lb.insert("end", f"{name}  ({year})" if year else name)
+                        if first is None:
+                            first = len(results) - 1
+                        n += 1
                 status_var.set(f"{n} result{'s' if n != 1 else ''} — double-click or select and click Add.")
                 search_btn.configure(state="normal")
-                if found:
-                    lb.selection_set(0)
+                if first is not None:
+                    lb.selection_set(first)
                     add_btn.configure(state="normal")
 
             threading.Thread(target=_bg, daemon=True).start()
 
         def on_select(*_):
-            if lb.curselection():
+            sel = lb.curselection()
+            if sel and results[sel[0]] is None:      # a section heading isn't a game
+                lb.selection_clear(0, "end")
+                add_btn.configure(state="disabled")
+            elif sel:
                 add_btn.configure(state="normal")
 
         def proceed(*_) -> None:
             sel = lb.curselection()
-            if not sel:
+            if not sel or results[sel[0]] is None:
                 return
             bgg_id, name, year = results[sel[0]]
             dlg.destroy()
@@ -6289,6 +6323,8 @@ class App(tk.Tk):
 
         ttk.Button(controls, text="Delete selected", style="Danger.TButton",
                    command=self.on_delete_play).pack(side="right")
+        ttk.Button(controls, text="Duplicate selected", style="Ghost.TButton",
+                   command=self.on_duplicate_play).pack(side="right", padx=(0, SP["sm"]))
 
         # One-line "how often have I played this?" summary for the chosen game.
         self.plays_summary_var = tk.StringVar(value="")
@@ -6925,12 +6961,13 @@ class App(tk.Tk):
         if getattr(self, "_stats_showing", False):
             self._refresh_stats()
 
-    def on_log_play(self, game, *, play=None, on_saved=None) -> None:
+    def on_log_play(self, game, *, play=None, on_saved=None, duplicate: bool = False) -> None:
         """Open the Log Play dialog.
 
         game     — pre-select this game in the dropdown (or None for first game).
         play     — if given (a plays DB row), pre-fill all fields for editing.
         on_saved — called after the play is saved, for a window that shows play details.
+        duplicate — with `play`, pre-fill from it but save a NEW play dated today (a rematch).
         """
         with db.connect() as c:
             all_games = db.list_games(c, owned_only=False)
@@ -6940,10 +6977,11 @@ class App(tk.Tk):
             return
         member_names = [f"{u['first_name']} {u['last_name']}".strip() for u in all_users]
 
-        editing = play is not None
+        prefill = play is not None
+        editing = prefill and not duplicate
 
         dialog = tk.Toplevel(self)
-        dialog.title("Edit Play" if editing else "Log a Play")
+        dialog.title("Edit Play" if editing else "Log a Play (copy)" if duplicate else "Log a Play")
         dialog.transient(self)
         dialog.resizable(False, False)
         dialog.configure(bg=C_BG)
@@ -6953,7 +6991,7 @@ class App(tk.Tk):
         ttk.Label(dialog, text="Game:", font=("Segoe UI", 9, "bold")).grid(row=0, column=0, **pad)
         game_names = [g["name"] for g in all_games]
         game_id_map = {g["name"]: g["bgg_id"] for g in all_games}
-        if editing:
+        if prefill:
             initial = next((g["name"] for g in all_games if g["bgg_id"] == play["game_id"]),
                            game_names[0] if game_names else "")
         else:
@@ -6974,20 +7012,27 @@ class App(tk.Tk):
                 return
             tok = bgg.BGG_APP_TOKEN
             try:
-                results = bgg.search_games(q, token=tok)
+                sections = bgg.search_games_grouped(q, token=tok)
             except Exception as exc:
                 messagebox.showerror("BGG search failed", str(exc), parent=dialog)
                 return
+            results: list = []          # numbered results, in section order
+            lines: list = []
+            for title, rows in sections:
+                lines.append(f"\n{title.upper()}")
+                for r in rows:
+                    if len(results) >= 20:
+                        break
+                    results.append(r)
+                    lines.append(f"{len(results)}. " + (f"{r[1]} ({r[2]})" if r[2] else r[1]))
             if not results:
                 messagebox.showinfo("No results", f"No BGG results for '{q}'.", parent=dialog)
                 return
-            # Let user pick from results
-            names = [f"{r[1]} ({r[2]})" if r[2] else r[1] for r in results[:15]]
+            # Let user pick from results (Main games, then Expansions, then Promos)
             picked = tk.simpledialog.askinteger(
                 "Pick a result",
-                "\n".join(f"{i+1}. {n}" for i, n in enumerate(names)) +
-                "\n\nEnter number:",
-                minvalue=1, maxvalue=len(names), parent=dialog,
+                "\n".join(lines).strip() + "\n\nEnter number:",
+                minvalue=1, maxvalue=len(results), parent=dialog,
             )
             if not picked:
                 return
@@ -7040,23 +7085,23 @@ class App(tk.Tk):
         _date_entry(dialog, date_var, width=14).grid(row=1, column=1, sticky="w", padx=12, pady=4)
 
         ttk.Label(dialog, text="Players (comma-separated):", font=("Segoe UI", 9, "bold")).grid(row=2, column=0, **pad)
-        players_var = tk.StringVar(value=play["player_names"] or "" if editing else "")
+        players_var = tk.StringVar(value=play["player_names"] or "" if prefill else "")
         _AutocompleteEntry(dialog, member_names, textvariable=players_var, multi=True,
                            width=36).grid(row=2, column=1, **pad)
 
         ttk.Label(dialog, text="Winner:", font=("Segoe UI", 9, "bold")).grid(row=3, column=0, **pad)
-        winner_var = tk.StringVar(value=play["winner"] or "" if editing else "")
+        winner_var = tk.StringVar(value=play["winner"] or "" if prefill else "")
         _AutocompleteEntry(dialog, ["All", "None"] + member_names,
                            textvariable=winner_var,
                            width=36).grid(row=3, column=1, **pad)
 
         ttk.Label(dialog, text="Duration (minutes):", font=("Segoe UI", 9, "bold")).grid(row=4, column=0, **pad)
-        dur_val = str(play["duration_minutes"]) if editing and play["duration_minutes"] else ""
+        dur_val = str(play["duration_minutes"]) if prefill and play["duration_minutes"] else ""
         dur_var = tk.StringVar(value=dur_val)
         ttk.Entry(dialog, textvariable=dur_var, width=8).grid(row=4, column=1, sticky="w", padx=12, pady=4)
 
         ttk.Label(dialog, text="Scores:", font=("Segoe UI", 9, "bold")).grid(row=5, column=0, **pad)
-        scores_val = play["scores"] or "" if editing else ""
+        scores_val = play["scores"] or "" if prefill else ""
         scores_var = tk.StringVar(value=scores_val)
         scores_entry = ttk.Entry(dialog, textvariable=scores_var, width=36)
         scores_entry.grid(row=5, column=1, **pad)
@@ -7085,7 +7130,7 @@ class App(tk.Tk):
         scores_var.trace_add("write", _auto_winner_from_scores)
 
         ttk.Label(dialog, text="Notes (optional):", font=("Segoe UI", 9, "bold")).grid(row=7, column=0, **pad)
-        notes_var = tk.StringVar(value=play["notes"] or "" if editing else "")
+        notes_var = tk.StringVar(value=play["notes"] or "" if prefill else "")
         ttk.Entry(dialog, textvariable=notes_var, width=36).grid(row=7, column=1, **pad)
 
         # ── optional BGG play sync ────────────────────────────────────────────
@@ -7201,6 +7246,17 @@ class App(tk.Tk):
             play = db.get_play(c, play_id)
         if play:
             self.on_log_play(None, play=play)
+
+    def on_duplicate_play(self) -> None:
+        """Log a new play pre-filled from the selected one (same game, players, winner, length,
+        scores and notes, dated today), for a rematch."""
+        sel = self.plays_tree.selection()
+        if not sel:
+            return
+        with db.connect() as c:
+            play = db.get_play(c, int(sel[0]))
+        if play:
+            self.on_log_play(None, play=play, duplicate=True)
 
     def on_delete_play(self) -> None:
         sel = self.plays_tree.selection()
@@ -7384,6 +7440,11 @@ class App(tk.Tk):
             detail_rows.append(("Expansion for", game["base_game_name"] or f"#{game['base_game_id']}"))
         if game["bgg_status"] and game["bgg_status"] != "own":
             detail_rows.append(("Collection", bgg.STATUS_LABELS.get(game["bgg_status"], game["bgg_status"])))
+
+        with db.connect() as c:
+            _owners = db.game_owner_labels(c).get(game["bgg_id"])
+        if _owners:
+            detail_rows.append(("Owned by", ", ".join(_owners)))
 
         base_game_row = None
         if game["base_game_id"]:

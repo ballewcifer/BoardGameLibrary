@@ -16,7 +16,8 @@ Both share the same local SQLite database and the `db.py` / `bgg.py` / `config.p
 - **Cooperative / Competitive** game type — auto-detected from BGG mechanics, editable per game, and usable as a filter
 - **Expansions** automatically link to their base game — "Expansion for X" on the expansion, "Expansions You Own" on the base game
 - **Browse** — card and table views with filters (players, best-at, play time, complexity, status, tags, favorites, cooperative/competitive, BGG collection status) and sort
-- **"Surprise Me"** random game picker, filtered by players, time, complexity, and game type, or limited to games you haven't played
+- **Game Picker** — choose players, time, complexity and game type (or only games you haven't played), then Pick; skips expansions and promos
+- **Owned by** shown on each game when you have more than one collection; **Duplicate a play** for a rematch; BGG search results grouped into games, expansions and promos
 - **Lending** — check games out to named **members**, with due dates, overdue flags, and full loan history
 - **Multi-collection** — sync several BGG users and compare libraries: *shared by all*, *unique to one*, or *in A but not B*
 - **Play log** — date, players, winner, duration, scores → win leaderboard + dashboard stats

@@ -63,10 +63,11 @@
     <button type="submit" class="btn btn-primary btn-sm">Filter</button>
   </form>
 
-  <button class="btn btn-secondary btn-sm" onclick="openModal('modal-random')" aria-label="Pick a random game">🎲 Surprise Me</button>
+  <button class="btn btn-secondary btn-sm" onclick="openModal('modal-random')" aria-label="Game Picker">🎲 Game Picker</button>
   <button class="btn btn-secondary btn-sm" onclick="openModal('modal-add-game')" aria-label="Add game from BGG">+ Add Game from BGG</button>
   <button class="btn btn-secondary btn-sm" onclick="openModal('modal-add-game-manual')" aria-label="Add game manually">+ Add Game Manually</button>
   <button id="select-mode-toggle" class="btn btn-secondary btn-sm" onclick="toggleSelectMode()" aria-label="Select multiple games">☑ Select</button>
+  <button id="shelf-toggle" class="btn btn-secondary btn-sm" onclick="toggleShelfView()" aria-pressed="false" aria-label="Shelf view: show covers only">▦ Shelf view</button>
 </div>
 
 <script>
@@ -201,6 +202,9 @@
         {% if g.best_players %}
           <div class="muted" style="font-size:.75rem">★ Best at {{ g.best_players }}</div>
         {% endif %}
+        {% if g.owners %}
+          <div class="game-card-owners">Owned by {{ g.owners|join(', ') }}</div>
+        {% endif %}
       </div>
 
       <div class="game-card-footer">
@@ -226,6 +230,21 @@
 <div id="grid-sentinel" style="height:1px"></div>
 
 <script>
+// Shelf view: covers only, like looking at a shelf. The names stay in the page for screen readers.
+function toggleShelfView(force) {
+  const grid = document.querySelector('.game-grid');
+  if (!grid) return;
+  const on = typeof force === 'boolean' ? force : !grid.classList.contains('shelf');
+  grid.classList.toggle('shelf', on);
+  const b = document.getElementById('shelf-toggle');
+  if (b) { b.setAttribute('aria-pressed', on ? 'true' : 'false'); b.textContent = on ? '▦ Cards view' : '▦ Shelf view'; }
+  try { localStorage.setItem('bgl_shelf', on ? '1' : '0'); } catch (e) {}
+}
+document.addEventListener('DOMContentLoaded', () => {
+  let saved = null; try { saved = localStorage.getItem('bgl_shelf'); } catch (e) {}
+  if (saved === '1') toggleShelfView(true);
+});
+
 // Lazy reveal: show game cards in batches as the user scrolls, so a big
 // library paints fast instead of rendering hundreds of cards at once.
 (function () {
@@ -464,11 +483,11 @@ function bulkSubmit(hasInsert) {
   </div>
 </div>
 
-<!-- ── Random game (Surprise Me) modal ───────────────────────────────────── -->
+<!-- ── Game Picker modal ───────────────────────────────────── -->
 <div id="modal-random" class="modal-backdrop" hidden>
   <div class="modal">
     <div class="modal-header">
-      <h3>🎲 Pick a Random Game</h3>
+      <h3>🎲 Game Picker</h3>
       <button class="modal-close" onclick="closeModal('modal-random')">✕</button>
     </div>
     <div class="modal-body">
@@ -514,7 +533,7 @@ function bulkSubmit(hasInsert) {
 
       <div class="modal-footer">
         <button type="button" class="btn btn-secondary" onclick="closeModal('modal-random')">Close</button>
-        <button type="button" class="btn btn-primary" onclick="pickRandomGame()">🎲 Pick</button>
+        <button type="button" id="rnd-pick-btn" class="btn btn-primary" onclick="pickRandomGame()">🎲 Pick</button>
       </div>
     </div>
   </div>
@@ -586,6 +605,10 @@ function bulkSubmit(hasInsert) {
 {% endif %}
 
 <script>
+document.querySelectorAll('#modal-random select, #modal-random input').forEach(el => el.addEventListener('change', () => {
+  document.getElementById('rnd-pick-btn').textContent = '🎲 Pick';
+  document.getElementById('rnd-result').style.display = 'none';
+}));
 function pickRandomGame() {
   const params = new URLSearchParams({
     players:    document.getElementById('rnd-players').value,
@@ -619,6 +642,7 @@ function pickRandomGame() {
         '<div style="font-weight:700;font-size:1.05rem">' + escapeHtml(g.name) + '</div>' +
         '<div class="muted" style="font-size:.85rem;margin:4px 0 8px">' + escapeHtml(meta) + '</div>' +
         '<a class="btn btn-primary btn-sm" href="/games/' + g.bgg_id + '">Open</a>';
+      document.getElementById('rnd-pick-btn').textContent = '🎲 Pick again';
     })
     .catch(() => { box.innerHTML = '<span class="text-danger">Could not pick a game.</span>'; });
 }

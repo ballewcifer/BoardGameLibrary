@@ -142,6 +142,7 @@ def games():
         all_tags   = db.all_tags(c)
         collections = [_row_to_dict(r) for r in db.list_collections(c) if r["game_count"] > 0]
         gc_map     = db.game_collection_map(c)
+        owner_labels = db.game_owner_labels(c)
         members    = [_row_to_dict(r) for r in db.list_users(c)]
 
     member_name = {u["id"]: f"{u['first_name']} {u['last_name']}".strip() for u in members}
@@ -170,6 +171,7 @@ def games():
         gd = _row_to_dict(g)
         gd["play_count"] = play_cts.get(g["bgg_id"], 0)
         gd["loan"]       = open_loans.get(g["bgg_id"])
+        gd["owners"]     = owner_labels.get(g["bgg_id"], [])
 
         if not show_exp and g["is_expansion"]:
             continue
@@ -272,6 +274,8 @@ def api_random_game():
         active_cid = None
 
     def matches(g) -> bool:
+        if db.is_expansion_or_promo(g["name"], g["is_expansion"]):
+            return False
         if available and g["bgg_id"] in open_loans:
             return False
         if unplayed_only and not (g["own"] == 1 and g["is_unplayed"]):
@@ -383,6 +387,7 @@ def game_detail(bgg_id):
         can_checkout_here = (not claimed) or db.game_in_username_collection(c, claimed, bgg_id)
         base_game = _row_to_dict(db.get_game(c, game["base_game_id"])) if game.get("base_game_id") else None
         owned_expansions = [_row_to_dict(r) for r in db.list_expansions_of(c, bgg_id)]
+        game["owners"] = db.game_owner_labels(c).get(bgg_id, [])
 
     today = datetime.now().date().isoformat()
     if loan:
@@ -753,11 +758,11 @@ def api_search():
         # BGG requires a Bearer token on all endpoints. The token is embedded
         # at build time and always used — never a per-user setting (parity with
         # the desktop and mobile apps).
-        results = _bgg.search_games(q, token=_bgg.BGG_APP_TOKEN or None)
-        return jsonify([
-            {"id": bgg_id, "name": name, "year": year}
-            for bgg_id, name, year in results[:30]
-        ])
+        sections = _bgg.search_games_grouped(q, token=_bgg.BGG_APP_TOKEN or None)
+        # Flattened in section order (Main games, Expansions, Promos); each item says which one.
+        flat = [{"id": bgg_id, "name": name, "year": year, "section": title}
+                for title, rows in sections for bgg_id, name, year in rows]
+        return jsonify(flat[:40])
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 

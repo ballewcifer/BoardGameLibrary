@@ -577,18 +577,8 @@ def fetch_things(
     return out
 
 
-def search_games(
-    query: str,
-    *,
-    token: Optional[str] = None,
-) -> list[tuple[int, str, Optional[int]]]:
-    """Search BGG for board games matching *query*.
-
-    BGG now requires a Bearer token even on the /search endpoint.
-
-    Returns a list of (bgg_id, name, year) tuples sorted by year descending
-    so the most recent printing of a game appears first.
-    """
+def _search_raw(query: str, token: Optional[str]) -> list[tuple[int, str, Optional[int], bool]]:
+    """BGG search → (bgg_id, name, year, is_expansion) in BGG's own order."""
     params = urllib.parse.urlencode({
         "query": query,
         "type": "boardgame,boardgameexpansion",
@@ -599,7 +589,7 @@ def search_games(
     except Exception as exc:
         raise RuntimeError(f"BGG Search failed: {exc}") from exc
 
-    results: list[tuple[int, str, Optional[int]]] = []
+    out: list[tuple[int, str, Optional[int], bool]] = []
     for item in root.findall("item"):
         bgg_id = int(item.get("id", "0"))
         if not bgg_id:
@@ -613,10 +603,69 @@ def search_games(
             continue
         year_el = item.find("yearpublished")
         year = _i(year_el.get("value")) if year_el is not None else None
-        results.append((bgg_id, name, year))
-    # Sort newest first as a tiebreaker (API results are already ranked by relevance)
-    results.sort(key=lambda x: (-(x[2] or 0),))
-    return results
+        out.append((bgg_id, name, year, item.get("type", "") == "boardgameexpansion"))
+    return out
+
+
+def _rank(query: str, rows):
+    """Closest name first (a leading article is ignored), then newest. BGG's search returns neither
+    relevance nor popularity, so plain newest-first buried a base game under its own expansions."""
+    strip = lambda s: re.sub(r"^(?:the|an?)\s+", "", s, flags=re.I)
+    q = strip(query.strip().lower())
+
+    def rel(name: str) -> int:
+        n = strip(name.lower())
+        if n == q:
+            return 0
+        if n.startswith(q):
+            return 1
+        return 2 if q in n else 3
+    return sorted(rows, key=lambda r: (rel(r[1]), -(r[2] or 0)))
+
+
+def search_games(
+    query: str,
+    *,
+    token: Optional[str] = None,
+) -> list[tuple[int, str, Optional[int]]]:
+    """Search BGG for board games matching *query*.
+
+    BGG now requires a Bearer token even on the /search endpoint.
+
+    Returns (bgg_id, name, year) tuples, closest name match first.
+    """
+    return [(i, n, y) for i, n, y, _ in _rank(query, _search_raw(query, token))]
+
+
+_PROMO_RE = re.compile(r"\bpromos?\b|\bpromotional\b", re.I)
+_EXPANSION_NAME_RE = re.compile(r"\bexpansion\b", re.I)
+SECTION_TITLES = {"game": "Main games", "expansion": "Expansions", "promo": "Promos"}
+
+
+def classify_result(name: str, is_expansion: bool = False) -> str:
+    """'game', 'expansion' or 'promo'. BGG has no promo type, and its expansion type is unreliable
+    (plenty of expansions come back typed as games), so the name is used too."""
+    if _PROMO_RE.search(name):
+        return "promo"
+    if is_expansion or _EXPANSION_NAME_RE.search(name):
+        return "expansion"
+    return "game"
+
+
+def search_games_grouped(
+    query: str,
+    *,
+    token: Optional[str] = None,
+) -> list[tuple[str, list[tuple[int, str, Optional[int]]]]]:
+    """Search BGG and split the results into Main games, then Expansions, then Promos
+    (empty sections left out). Within a section, closest name match first."""
+    ranked = _rank(query, _search_raw(query, token))
+    sections = []
+    for kind in ("game", "expansion", "promo"):
+        rows = [(i, n, y) for i, n, y, e in ranked if classify_result(n, e) == kind]
+        if rows:
+            sections.append((SECTION_TITLES[kind], rows))
+    return sections
 
 
 # ---------- BGG play history (read) ----------

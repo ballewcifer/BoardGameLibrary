@@ -457,3 +457,35 @@ img { max-width: 100%; display: block; }
   white-space: nowrap;
   border: 0;
 }
+
+/* BGG search results are grouped under Main games / Expansions / Promos headings. */
+.search-section-heading {
+  background: var(--blue-050, #E7F0FB);
+  color: var(--blue-700, #0E4A94);
+  font-size: .72rem;
+  font-weight: 800;
+  letter-spacing: .05em;
+  text-transform: uppercase;
+  padding: 5px 10px;
+  margin-top: 6px;
+  border-radius: 6px;
+}
+
+/* "Owned by" shows on a game when 2+ collections are loaded. */
+.game-card-owners { font-size: .75rem; font-weight: 600; color: #0F52A3; margin-top: 2px; }
+.game-owners { font-weight: 600; color: #0F52A3; margin-top: 4px; }
+
+/* Dashboard quick actions */
+.quick-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.quick-actions .btn { min-height: 40px; }
+
+/* Shelf view: covers only. The card text is moved off-screen (not display:none) so each cover's
+   link still has its game name for screen readers. */
+.game-grid.shelf { grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 8px; }
+.game-grid.shelf .game-card-img { height: 150px; }
+.game-grid.shelf .game-card-img img { object-fit: contain; background: #e8eaf6; }
+.game-grid.shelf .game-card-body,
+.game-grid.shelf .game-card-footer {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; border: 0;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+}

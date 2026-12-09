@@ -25,6 +25,7 @@
     {% if game.avg_rating %}<div class="muted">BGG ★ {{ "%.1f"|format(game.avg_rating) }}</div>{% endif %}
     {% if game.designers %}<div class="muted">By {{ game.designers }}</div>{% endif %}
     {% if game.best_players %}<div class="muted">★ Best at {{ game.best_players }} players</div>{% endif %}
+    {% if game.owners %}<div class="game-owners">👥 Owned by {{ game.owners|join(', ') }}</div>{% endif %}
     {% if game.has_insert %}<div class="muted">📦 Has 3D printed insert</div>{% endif %}
     {% if game.base_game_id %}
       <div class="muted">

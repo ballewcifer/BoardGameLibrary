@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import base64
 import os
+import re
 import sqlite3
 from contextlib import contextmanager
 from datetime import datetime
@@ -346,6 +347,15 @@ def _status_where(owned_only: bool, status) -> tuple[str, list]:
     return " OR ".join(conditions), params
 
 
+_EXPANSION_OR_PROMO_RE = re.compile(r"\bpromos?\b|\bpromotional\b|\bexpansion\b", re.I)
+
+
+def is_expansion_or_promo(name: str, is_expansion=0) -> bool:
+    """True for an expansion (BGG's flag, or "Expansion" in the name) or a promo ("Promo",
+    "Promotional" in the name), so the Game Picker can leave it out."""
+    return bool(is_expansion) or bool(_EXPANSION_OR_PROMO_RE.search(name or ""))
+
+
 def list_games(c: sqlite3.Connection, search: str = "",
                owned_only: bool = True,
                status=None, unplayed_only: bool = False) -> list[sqlite3.Row]:
@@ -634,6 +644,23 @@ def game_collection_map(c: sqlite3.Connection) -> dict[int, set]:
     out: dict[int, set] = {}
     for r in c.execute("SELECT game_id, collection_id FROM game_collections"):
         out.setdefault(r["game_id"], set()).add(r["collection_id"])
+    return out
+
+
+def game_owner_labels(c: sqlite3.Connection) -> dict[int, list[str]]:
+    """Who has each game: {bgg_id: ["Tim", "Sam"]}. A collection claimed for a friend shows that
+    friend's first name, otherwise the collection's own name. Empty (so nothing is shown) unless
+    two or more collections have games, because "owned by" says nothing with just one."""
+    cols = [r for r in list_collections(c) if r["game_count"] > 0]
+    if len(cols) < 2:
+        return {}
+    first = {u["id"]: u["first_name"] for u in c.execute("SELECT id, first_name FROM users")}
+    label = {col["id"]: (first.get(col["owner_user_id"]) or col["name"]) for col in cols}
+    out: dict[int, list[str]] = {}
+    for gid, cids in game_collection_map(c).items():
+        names = sorted({label[i] for i in cids if i in label}, key=str.casefold)
+        if names:
+            out[gid] = names
     return out
 
 

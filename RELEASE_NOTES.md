@@ -1,5 +1,21 @@
 # Release Notes
 
+## Desktop and Web v7.5.0 - Game Picker, owners, duplicate a play and more
+
+Brings Desktop and Web in line with the phone app (3.0.x).
+
+- **Game Picker.** The random picker is now the **Game Picker**: choose players, time, complexity, type, and whether it's a game you haven't played, then press Pick. After a pick the button reads **Pick again**. Expansions and promos are never picked.
+- **BGG search results are grouped** into Main games, then Expansions, then Promos, with the closest name match first (Add Game, and the Log Play search for a game that isn't in your library).
+- **Owned by.** With two or more collections loaded, a game's details (and its card on the Web) show who has it: the claimed owner's first name, otherwise the collection's name.
+- **Duplicate a play** for a rematch: Desktop's Plays tab has **Duplicate selected**; the Web's play list has **Duplicate**. The copy has the same game, players, winner, length, scores and notes, dated today.
+- **Dashboard quick actions** on Desktop and Web: Log a play, Game Picker, Add a game, Add a friend (and Recap on Desktop once you have plays).
+- **Shelf view** on the Web: a covers-only view of your games, remembered between visits.
+- **Clearer colors.** The Ocean, Teal, Forest and Bronze themes were darkened so white text on their buttons passes the 4.5:1 contrast standard (all 12 desktop themes now do).
+
+Not in this release: Desktop Shelf view, and the phone app's side-by-side collection compare (the existing shared / unique / A-not-B filters are unchanged). Your data is unchanged by this version; nothing about how plays, loans or collections are stored changed.
+
+---
+
 ## Desktop v7.4.2 - Small fixes
 
 - After logging a play from a game's details window, the window refreshes right away.

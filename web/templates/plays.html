@@ -6,7 +6,7 @@
   <h1 class="page-title">Play Log</h1>
   <div style="display:flex;gap:6px">
     <button class="btn btn-secondary btn-sm" onclick="toggleLeaderboard(this)" aria-expanded="false" aria-controls="leaderboard-panel">🏆 Leaderboard</button>
-    <button class="btn btn-primary btn-sm" onclick="openModal('modal-log-play')">+ Log Play</button>
+    <button class="btn btn-primary btn-sm" onclick="openLogPlay()">+ Log Play</button>
   </div>
 </div>
 
@@ -88,6 +88,7 @@
         <td class="muted">{{ p.notes or '' }}</td>
         <td class="nowrap">
           <button class="btn btn-sm btn-outline" onclick="openEditPlay({{ p|tojson }}, {{ games|tojson }})">Edit</button>
+          <button class="btn btn-sm btn-outline" onclick="duplicatePlay({{ p|tojson }})" aria-label="Duplicate this play for a rematch">Duplicate</button>
           <form method="post" action="/plays/{{ p.id }}/delete" style="display:inline"
                 onsubmit="return confirm('Delete this play record?')">
             <button class="btn btn-sm btn-danger">Del</button>
@@ -106,7 +107,7 @@
 <div id="modal-log-play" class="modal-backdrop" hidden>
   <div class="modal">
     <div class="modal-header">
-      <h3>Log a Play</h3>
+      <h3 id="lp-title">Log a Play</h3>
       <button class="modal-close" onclick="closeModal('modal-log-play')">✕</button>
     </div>
     <form method="post" action="/plays/add">
@@ -179,6 +180,28 @@
 </div>
 
 <script>
+// "+ Log Play" always opens a clean form (a Duplicate may have filled it in earlier).
+function openLogPlay() {
+  document.querySelector('#modal-log-play form').reset();
+  document.getElementById('lp-title').textContent = 'Log a Play';
+  syncWinnerOptions('', document.getElementById('lp-winner'), '');
+  openModal('modal-log-play');
+}
+
+// Duplicate a play for a rematch: the Log Play form pre-filled with the same game, players,
+// winner, length, scores and notes, dated today (the form's default date).
+function duplicatePlay(play) {
+  document.querySelector('#modal-log-play form').reset();
+  document.getElementById('lp-title').textContent = 'Log a Play (copy)';
+  document.getElementById('log-game-select').value = play.game_id;
+  document.getElementById('lp-players').value  = play.player_names || '';
+  syncWinnerOptions(play.player_names || '', document.getElementById('lp-winner'), play.winner || '');
+  document.getElementById('lp-duration').value = play.duration_minutes || '';
+  document.getElementById('lp-scores').value   = play.scores || '';
+  document.getElementById('lp-notes').value    = play.notes || '';
+  openModal('modal-log-play');
+}
+
 function openEditPlay(play, games) {
   const form = document.getElementById('edit-play-form');
   form.action = '/plays/' + play.id + '/edit';
@@ -227,7 +250,7 @@ async function searchBGGForPlay() {
     const res  = await fetch('/api/search?q=' + encodeURIComponent(q));
     const data = await res.json();
     if (!data.length) { results.innerHTML = '<p class="muted" style="padding:6px">No results.</p>'; return; }
-    renderSearchResults(results, data.slice(0, 15), g => addBGGGameForPlay(g.id, g.name), '— tap to add & select');
+    renderSearchResults(results, data.slice(0, 40), g => addBGGGameForPlay(g.id, g.name), '— tap to add & select');
   } catch(e) { results.innerHTML = '<p style="color:#b71c1c;padding:6px">Search failed.</p>'; }
 }
 
