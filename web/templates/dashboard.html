@@ -24,12 +24,35 @@
   </a>
 </div>
 
+{% if left_bgg %}
+<!-- After a sync: games no longer in any synced BGG collection -->
+<section class="card mt left-bgg" aria-labelledby="left-title">
+  <h2 class="section-title" id="left-title">Games no longer on BGG</h2>
+  <p>{{ left_bgg|length }} game{{ 's are' if left_bgg|length != 1 else ' is' }} in this library but no longer in your BoardGameGeek collection.
+     Tick the ones to remove. Games you added by hand show here too; keep them and you won't be asked again.</p>
+  <form method="post" action="/sync/left">
+    <ul class="left-bgg-list">
+      {% for g in left_bgg %}
+      <li><label><input type="checkbox" name="remove" value="{{ g.bgg_id }}" {% if not g.plays %}checked{% endif %}>
+        {{ g.name }}{% if g.plays %} <span class="muted">({{ g.plays }} play{{ 's' if g.plays != 1 }} — removing deletes them too)</span>{% endif %}</label></li>
+      {% endfor %}
+    </ul>
+    <div class="quick-actions">
+      <button class="btn btn-danger" name="action" value="remove">Remove ticked games</button>
+      <button class="btn btn-secondary" name="action" value="keep">Keep them all</button>
+    </div>
+  </form>
+</section>
+{% endif %}
+
 <!-- Quick actions -->
 <section class="card mt" aria-labelledby="qa-title">
   <h2 class="section-title" id="qa-title">Quick actions</h2>
   <div class="quick-actions">
     <a class="btn btn-secondary" href="/plays?open=modal-log-play">🏆 Log a play</a>
     <a class="btn btn-secondary" href="/games?open=modal-random">🎲 Game Picker</a>
+    <a class="btn btn-secondary" href="/games?status=available">📤 Check out</a>
+    <a class="btn btn-secondary" href="/history?status=active">📥 Check in</a>
     <a class="btn btn-secondary" href="/games?open=modal-add-game">➕ Add a game</a>
     <a class="btn btn-secondary" href="/members?open=modal-add-member">👤 Add a friend</a>
   </div>

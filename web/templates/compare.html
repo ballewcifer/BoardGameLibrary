@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Compare collections — BGL{% endblock %}
+{% block content %}
+<h1 class="page-title">Compare collections</h1>
+<form method="get" action="/compare" class="filter-bar compare-pick">
+  <label for="cmp-a">Compare</label>
+  <select id="cmp-a" name="a" class="filter-select" onchange="this.form.submit()">
+    {% for col in collections %}<option value="{{ col.id }}" {% if col.id == a %}selected{% endif %}>{{ col.name }}</option>{% endfor %}
+  </select>
+  <label for="cmp-b">with</label>
+  <select id="cmp-b" name="b" class="filter-select" onchange="this.form.submit()">
+    {% for col in collections if col.id != a %}<option value="{{ col.id }}" {% if col.id == b %}selected{% endif %}>{{ col.name }}</option>{% endfor %}
+  </select>
+  <noscript><button class="btn btn-primary btn-sm">Compare</button></noscript>
+</form>
+<div class="compare-cols">
+  {% for key, title in [('a', 'Only in ' ~ a_name), ('both', 'In both'), ('b', 'Only in ' ~ b_name)] %}
+  <section class="card compare-col" aria-labelledby="cmp-{{ key }}">
+    <h2 class="section-title" id="cmp-{{ key }}">{{ title }} ({{ buckets[key]|length }})</h2>
+    {% if buckets[key] %}
+    <ul class="compare-list">
+      {% for g in buckets[key] %}<li><a href="/games/{{ g.bgg_id }}">{{ g.name }}</a>{% if g.year %} <span class="muted">({{ g.year }})</span>{% endif %}</li>{% endfor %}
+    </ul>
+    {% else %}<p class="muted">None.</p>{% endif %}
+  </section>
+  {% endfor %}
+</div>
+{% endblock %}

@@ -154,6 +154,9 @@
     </select>
     {% endif %}
   </form>
+  {% if collections|length > 1 %}
+  <a class="btn btn-outline btn-sm" href="/compare">Side by side</a>
+  {% endif %}
 
   <button class="btn btn-outline btn-sm" onclick="openModal('modal-claim-collection')"
           aria-label="Claim a collection">Claim…</button>
@@ -392,10 +395,11 @@ function bulkSubmit(hasInsert) {
       <form id="add-game-form" method="post" action="/games/add" hidden>
         <input type="hidden" name="bgg_id" id="add-bgg-id">
         <div id="add-game-preview" class="game-preview"></div>
-        <label class="form-label mt-sm" for="add-game-status">Collection</label>
+        <label class="form-label mt-sm" for="add-game-status">Status (optional)</label>
         <select id="add-game-status" name="status" class="form-control">
+          <option value="" selected>No status</option>
           {% for f in bgg_status_flags %}
-            <option value="{{ f }}" {% if f == 'own' %}selected{% endif %} style="background:{{ bgg_status_colors[f].bg }};color:{{ bgg_status_colors[f].text }}">{{ bgg_status_labels[f] }}</option>
+            <option value="{{ f }}" style="background:{{ bgg_status_colors[f].bg }};color:{{ bgg_status_colors[f].text }}">{{ bgg_status_labels[f] }}</option>
           {% endfor %}
         </select>
         <div class="modal-footer">
@@ -468,10 +472,11 @@ function bulkSubmit(hasInsert) {
           Is this an expansion?
         </label>
 
-        <label class="form-label mt-sm" for="am-status">Collection</label>
+        <label class="form-label mt-sm" for="am-status">Status (optional)</label>
         <select id="am-status" name="status" class="form-control">
+          <option value="" selected>No status</option>
           {% for f in bgg_status_flags %}
-            <option value="{{ f }}" {% if f == 'own' %}selected{% endif %} style="background:{{ bgg_status_colors[f].bg }};color:{{ bgg_status_colors[f].text }}">{{ bgg_status_labels[f] }}</option>
+            <option value="{{ f }}" style="background:{{ bgg_status_colors[f].bg }};color:{{ bgg_status_colors[f].text }}">{{ bgg_status_labels[f] }}</option>
           {% endfor %}
         </select>
       </div>

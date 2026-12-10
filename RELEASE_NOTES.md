@@ -1,5 +1,21 @@
 # Release Notes
 
+## Desktop and Web v7.6.0 - Compare side by side, Shelf view, quick check out and check in
+
+Catches Desktop and Web up with the phone app (3.0.4).
+
+- **Compare two collections side by side**: only in the first, in both, only in the second. Desktop: Library > Compare Collections Side by Side. Web: the **Side by side** button on the Games page.
+- **Shelf view on Desktop**: covers only, with an amber strip under a game that's out and a red one when it's overdue. Pick it from **View**. (Web had it in 7.5.0.)
+- **Check out and Check in quick actions** on the Dashboard. On Desktop they open a short searchable list of games; on the Web they go to your available games and to what's checked out.
+- **Status is optional when you add a game**, as on the phone. A game with no status stays in your games list without being called Owned, Wishlist and so on.
+- **Web: games no longer on BGG.** After a sync, the Dashboard lists games that are no longer in any synced BGG collection. Tick the ones to remove, or keep them all (you won't be asked about those again). Desktop already asked.
+- **Desktop: clearer message after removing games.** If a game is also in another collection, it stays in your list and the app now says so, instead of reporting it as removed.
+- **Web fix:** games you added by hand now open their details page (they showed "Not found").
+
+Your data is unchanged by this version; nothing about how games, plays, loans or collections are stored changed.
+
+---
+
 ## Desktop and Web v7.5.0 - Game Picker, owners, duplicate a play and more
 
 Brings Desktop and Web in line with the phone app (3.0.x).

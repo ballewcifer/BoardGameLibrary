@@ -42,7 +42,7 @@ with db.connect() as _c:
 
 # ── Background sync state ─────────────────────────────────────────────────────
 _sync_lock   = threading.Lock()
-_sync_status = {"running": False, "message": "Idle", "error": None}
+_sync_status = {"running": False, "message": "Idle", "error": None, "left_count": 0}
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -75,7 +75,7 @@ def _usdate(iso):
 # Image serving
 # ═══════════════════════════════════════════════════════════════════════════════
 
-@app.route("/img/<int:bgg_id>")
+@app.route("/img/<int(signed=True):bgg_id>")
 def game_image(bgg_id):
     with db.connect() as c:
         game = db.get_game(c, bgg_id)
@@ -102,7 +102,9 @@ def dashboard():
     for loan in checked_out:
         loan["overdue"] = bool(loan.get("due_date") and loan["due_date"] < today)
 
+    left_bgg = _left_bgg_games() if _sync_status.get("left_count") else []
     return render_template("dashboard.html",
+                           left_bgg=left_bgg,
                            summary=summary,
                            checked_out=checked_out,
                            recent=recent,
@@ -362,7 +364,7 @@ def clear_collections():
     return redirect(url_for("games"))
 
 
-@app.route("/games/<int:bgg_id>")
+@app.route("/games/<int(signed=True):bgg_id>")
 def game_detail(bgg_id):
     with db.connect() as c:
         game = _row_to_dict(db.get_game(c, bgg_id))
@@ -411,7 +413,7 @@ def game_detail(bgg_id):
 
 # ── Checkout ──────────────────────────────────────────────────────────────────
 
-@app.route("/games/<int:bgg_id>/checkout", methods=["POST"])
+@app.route("/games/<int(signed=True):bgg_id>/checkout", methods=["POST"])
 def checkout(bgg_id):
     name     = request.form.get("friend_name", "").strip()
     due_date = request.form.get("due_date", "").strip() or None
@@ -449,7 +451,7 @@ def checkout(bgg_id):
     return redirect(request.referrer or url_for("games"))
 
 
-@app.route("/games/<int:bgg_id>/checkin", methods=["POST"])
+@app.route("/games/<int(signed=True):bgg_id>/checkin", methods=["POST"])
 def checkin(bgg_id):
     try:
         with db.connect() as c:
@@ -462,7 +464,7 @@ def checkin(bgg_id):
 
 # ── Favorite / tag ────────────────────────────────────────────────────────────
 
-@app.route("/games/<int:bgg_id>/favorite", methods=["POST"])
+@app.route("/games/<int(signed=True):bgg_id>/favorite", methods=["POST"])
 def toggle_favorite(bgg_id):
     with db.connect() as c:
         game = db.get_game(c, bgg_id)
@@ -471,7 +473,7 @@ def toggle_favorite(bgg_id):
     return redirect(request.referrer or url_for("games"))
 
 
-@app.route("/games/<int:bgg_id>/update", methods=["POST"])
+@app.route("/games/<int(signed=True):bgg_id>/update", methods=["POST"])
 def update_game(bgg_id):
     best_players = request.form.get("best_players", "").strip() or None
     has_insert   = 1 if request.form.get("has_insert") else 0
@@ -483,8 +485,8 @@ def update_game(bgg_id):
     tags       = request.form.get("tags", "").strip()
     my_comment = request.form.get("my_comment", "").strip() or None
     coop       = {"coop": 1, "competitive": 0}.get(request.form.get("is_cooperative", ""))
-    status     = request.form.get("bgg_status", "own")
-    if status not in _bgg.STATUS_FLAGS:
+    status     = request.form.get("bgg_status", "own") or None     # "" = No status
+    if status is not None and status not in _bgg.STATUS_FLAGS:
         status = "own"
     own = 1 if status == "own" else 0
     with db.connect() as c:
@@ -767,7 +769,7 @@ def api_search():
         return jsonify({"error": str(e)}), 500
 
 
-@app.route("/api/game/<int:bgg_id>")
+@app.route("/api/game/<int(signed=True):bgg_id>")
 def api_game_details(bgg_id):
     """Fetch full game details from BGG (used by Add Game confirm step)."""
     try:
@@ -800,9 +802,9 @@ def add_game():
     if not bgg_id:
         flash("No BGG ID provided.", "error")
         return redirect(url_for("games"))
-    status = request.form.get("status", "own")
-    if status not in _bgg.STATUS_FLAGS:
-        status = "own"
+    status = request.form.get("status", "") or None     # optional: "" = No status
+    if status is not None and status not in _bgg.STATUS_FLAGS:
+        status = None
     try:
         _things = _bgg.fetch_things([bgg_id], token=_bgg.BGG_APP_TOKEN or None)
         details = _things[0] if _things else None
@@ -855,9 +857,9 @@ def add_game_manual():
     if not name:
         flash("Name is required.", "error")
         return redirect(url_for("games"))
-    status = request.form.get("status", "own")
-    if status not in _bgg.STATUS_FLAGS:
-        status = "own"
+    status = request.form.get("status", "") or None     # optional: "" = No status
+    if status is not None and status not in _bgg.STATUS_FLAGS:
+        status = None
 
     def _i(field):
         v = request.form.get(field, "").strip()
@@ -918,6 +920,26 @@ def add_game_manual():
     except Exception as e:
         flash(f"Error adding game: {e}", "error")
     return redirect(url_for("games"))
+
+
+@app.route("/compare")
+def compare():
+    """Two collections side by side: only in A, in both, only in B (the phone app's Compare screen)."""
+    with db.connect() as c:
+        cols = [_row_to_dict(r) for r in db.list_collections(c) if r["game_count"]]
+        if len(cols) < 2:
+            flash("Add or sync at least two collections to compare them.", "info")
+            return redirect(url_for("games"))
+        ids = [x["id"] for x in cols]
+        a = request.args.get("a", type=int)
+        b = request.args.get("b", type=int)
+        a = a if a in ids else ids[0]
+        b = b if b in ids and b != a else next(i for i in ids if i != a)
+        res = db.compare_collections(c, a, b)
+        buckets = {k: [_row_to_dict(g) for g in v] for k, v in res.items()}
+    name = {x["id"]: x["name"] for x in cols}
+    return render_template("compare.html", collections=cols, a=a, b=b,
+                           a_name=name[a], b_name=name[b], buckets=buckets)
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -1002,6 +1024,7 @@ def _run_sync(claim_as_mine: bool = False):
                         _config.save(s)
 
         _sync_status["message"] = f"Sync complete — {len(games)} games."
+        _sync_status["left_count"] = len(_left_bgg_games())
     except Exception as e:
         _sync_status["error"]   = str(e)
         _sync_status["message"] = f"Sync failed: {e}"
@@ -1032,6 +1055,33 @@ def sync():
                      kwargs={"claim_as_mine": claim_as_mine},
                      daemon=True).start()
     flash("BGG sync started — refresh in a moment.", "info")
+    return redirect(url_for("dashboard"))
+
+
+def _left_bgg_games() -> list[dict]:
+    """Games no longer in any synced BGG collection that the user hasn't chosen to keep."""
+    kept = set(_config.load().get("kept_unsynced_ids") or [])
+    with db.connect() as c:
+        return [g for g in db.games_in_no_collection(c) if g["bgg_id"] not in kept]
+
+
+@app.route("/sync/left", methods=["POST"])
+def sync_left():
+    """After a sync: remove the ticked games that are no longer on BGG; remember the rest as kept
+    so they aren't offered again (the phone app does the same)."""
+    left = {g["bgg_id"]: g for g in _left_bgg_games()}
+    remove = {int(x) for x in request.form.getlist("remove") if x.lstrip("-").isdigit()} & set(left)
+    if request.form.get("action") == "keep":
+        remove = set()
+    with db.connect() as c:
+        for gid in remove:
+            db.delete_game(c, gid)
+    s = _config.load()
+    s["kept_unsynced_ids"] = sorted(set(s.get("kept_unsynced_ids") or []) | (set(left) - remove))
+    _config.save(s)
+    _sync_status["left_count"] = 0
+    n = len(remove)
+    flash(f"Removed {n} game{'s' if n != 1 else ''} from the library." if n else "Kept them. You won't be asked about these games again.", "success")
     return redirect(url_for("dashboard"))
 
 

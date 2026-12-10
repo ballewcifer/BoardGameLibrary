@@ -19,7 +19,7 @@ Both share the same local SQLite database and the `db.py` / `bgg.py` / `config.p
 - **Game Picker** — choose players, time, complexity and game type (or only games you haven't played), then Pick; skips expansions and promos
 - **Owned by** shown on each game when you have more than one collection; **Duplicate a play** for a rematch; BGG search results grouped into games, expansions and promos
 - **Lending** — check games out to named **members**, with due dates, overdue flags, and full loan history
-- **Multi-collection** — sync several BGG users and compare libraries: *shared by all*, *unique to one*, or *in A but not B*
+- **Multi-collection** — sync several BGG users and compare libraries: *shared by all*, *unique to one*, *in A but not B*, or two collections side by side
 - **Play log** — date, players, winner, duration, scores → win leaderboard + dashboard stats
 - Favorites, tags, custom cover photos, and 3D-insert badges
 - **"Not played yet"** marks (opt-in, owned games only) with a filter, a cover ribbon, and automatic clearing when you log a play

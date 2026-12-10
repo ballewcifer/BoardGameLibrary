@@ -263,10 +263,12 @@
           <option value="coop"        {% if game.is_cooperative == 1     %}selected{% endif %}>🤝 Cooperative</option>
           <option value="competitive" {% if game.is_cooperative == 0     %}selected{% endif %}>⚔️ Competitive</option>
         </select>
-        <label class="form-label mt-sm" for="eg-status">Collection</label>
+        <label class="form-label mt-sm" for="eg-status">Status (optional)</label>
+        {% set _cur = game.bgg_status or ('own' if game.own == 1 else '') %}
         <select id="eg-status" name="bgg_status" class="form-control">
+          <option value="" {% if not _cur %}selected{% endif %}>No status</option>
           {% for f in bgg_status_flags %}
-            <option value="{{ f }}" {% if (game.bgg_status or 'own')==f %}selected{% endif %} style="background:{{ bgg_status_colors[f].bg }};color:{{ bgg_status_colors[f].text }}">{{ bgg_status_labels[f] }}</option>
+            <option value="{{ f }}" {% if _cur==f %}selected{% endif %} style="background:{{ bgg_status_colors[f].bg }};color:{{ bgg_status_colors[f].text }}">{{ bgg_status_labels[f] }}</option>
           {% endfor %}
         </select>
       </div>

@@ -1113,6 +1113,7 @@ class App(tk.Tk):
         lib_menu.add_command(label="Add Game from BGG…", command=self.on_add_game)
         lib_menu.add_command(label="Add Game Manually…", command=self.on_add_game_manual)
         lib_menu.add_command(label="Game Picker…", command=self.on_random_game)
+        lib_menu.add_command(label="Compare Collections Side by Side…", command=self.on_compare_side_by_side)
 
         # ── View ──────────────────────────────────────────────────────────────
         view_menu = tk.Menu(menubar)
@@ -1261,17 +1262,19 @@ class App(tk.Tk):
         view_field = ttk.Frame(bar, style="Filter.TFrame")
         view_field.pack(side="right", padx=(0, SP["lg"]), anchor="s")
         ttk.Label(view_field, text="VIEW", style="Filter.TLabel").pack(anchor="w")
-        self._view_var = tk.StringVar(value="Cards" if self._view_mode == "cards" else "Table")
+        # Shelf = covers only (like looking at a shelf), as on the phone and the Web.
+        _VIEW_LABELS = {"cards": "Cards", "shelf": "Shelf", "table": "Table"}
+        self._view_var = tk.StringVar(value=_VIEW_LABELS.get(self._view_mode, "Cards"))
         view_cb = ttk.Combobox(view_field, textvariable=self._view_var,
-                               values=["Cards", "Table"], state="readonly", width=7)
+                               values=list(_VIEW_LABELS.values()), state="readonly", width=7)
         view_cb.pack()
         view_cb.bind("<<ComboboxSelected>>",
                      lambda e: self._set_view(
-                         "cards" if self._view_var.get() == "Cards" else "table"))
+                         {v: k for k, v in _VIEW_LABELS.items()}[self._view_var.get()]))
 
         # SIZE dropdown — only visible in card view
         self._size_field = ttk.Frame(bar, style="Filter.TFrame")
-        if self._view_mode == "cards":
+        if self._view_mode in ("cards", "shelf"):
             self._size_field.pack(side="right", padx=(0, SP["md"]), anchor="s")
         ttk.Label(self._size_field, text="SIZE", style="Filter.TLabel").pack(anchor="w")
         _sz_labels = {"sm": "Small", "md": "Medium", "lg": "Large"}
@@ -1778,6 +1781,8 @@ class App(tk.Tk):
         _actions = [
             ("🏆  Log a play",   lambda: self.on_log_play(None)),
             ("🎲  Game Picker",  self.on_random_game),
+            ("📤  Check out",    self.on_quick_check_out),
+            ("📥  Check in",     self.on_quick_check_in),
             ("➕  Add a game",   self.on_add_game),
             ("👤  Add a friend", self.on_add_member),
         ]
@@ -1996,15 +2001,16 @@ class App(tk.Tk):
     def _set_view(self, mode: str) -> None:
         if mode == self._view_mode:
             return
+        was_table = self._view_mode == "table"
         self._view_mode = mode
         self.settings["view_mode"] = mode
         config.save(self.settings)
-        self._view_var.set("Cards" if mode == "cards" else "Table")
+        self._view_var.set({"cards": "Cards", "shelf": "Shelf", "table": "Table"}[mode])
         if mode == "table":
             self._size_field.pack_forget()
             self._card_frame.pack_forget()
             self._table_frame.pack(fill="both", expand=True)
-        else:
+        elif was_table:
             self._size_field.pack(side="right", padx=(0, self.SP["md"]), anchor="s")
             self._table_frame.pack_forget()
             self._card_frame.pack(fill="both", expand=True)
@@ -2027,7 +2033,7 @@ class App(tk.Tk):
         if tab == 0:
             self._dashboard_canvas.yview_scroll(delta, "units")
         elif tab == 1:
-            if self._view_mode == "cards":
+            if self._view_mode in ("cards", "shelf"):
                 self.games_canvas.yview_scroll(delta, "units")
             else:
                 self.games_tree.yview_scroll(delta, "units")
@@ -2679,7 +2685,7 @@ class App(tk.Tk):
         action was taken from the Dashboard/History/a friend's popup while it wasn't
         rendered) so there's nothing to swap here.
         """
-        if self._view_mode != "cards":
+        if self._view_mode not in ("cards", "shelf"):
             self._last_single_card_fail_reason = "not card view"
             return False
         idx = next((i for i, c in enumerate(self._cards)
@@ -3416,6 +3422,13 @@ class App(tk.Tk):
                 ttk.Button(sec, text="Log Play", style="Ghost.TButton",
                            command=lambda g=game: self.on_log_play(g)
                            ).grid(row=0, column=1, sticky="ew", padx=(2, 0))
+
+        # Shelf view: just the cover, with a coloured strip under it when the game is out
+        # (amber) or overdue (red). Name, status and buttons are still on the Details window.
+        if self._view_mode == "shelf":
+            body.pack_forget()
+            if out_to:
+                tk.Frame(card, bg=C_DR_SOLID if overdue else C_WN_SOLID, height=6).pack(fill="x")
 
         # Hover: lift card border
         card.bind("<Enter>", lambda e: card.configure(highlightbackground=C_INK_500))
@@ -4927,6 +4940,7 @@ class App(tk.Tk):
 
         def _do_remove() -> None:
             to_del = [g for g, v in check_vars if v.get()]
+            kept_elsewhere = 0
             if to_del:
                 with db.connect() as c:
                     for g in to_del:
@@ -4937,11 +4951,24 @@ class App(tk.Tk):
                                 (g["bgg_id"],)).fetchone()[0]
                             if remaining == 0:
                                 db.delete_game(c, g["bgg_id"])
+                            else:
+                                kept_elsewhere += 1
                         else:
                             db.delete_game(c, g["bgg_id"])
                 self.refresh_games()
                 n = len(to_del)
-                self.status(f"Removed {n} game{'s' if n != 1 else ''} from the library.")
+                gone = n - kept_elsewhere
+                self.status(f"Removed {gone} game{'s' if gone != 1 else ''} from the library.")
+                if kept_elsewhere:
+                    messagebox.showinfo(
+                        "Some games were kept",
+                        f"{kept_elsewhere} of the {n} game{'s' if n != 1 else ''} "
+                        f"{'are' if kept_elsewhere != 1 else 'is'} also in another collection in this "
+                        "library, so they were taken out of this collection only and still show in your "
+                        "games list.\n\n"
+                        "If two of your collections are really the same BGG account "
+                        "(for example 'Ballewcifer' and 'ballewcifer'), remove one of them in Settings so "
+                        "games stop being listed twice.")
             win.destroy()
 
         btn_row = ttk.Frame(win)
@@ -5556,22 +5583,29 @@ class App(tk.Tk):
         # ttk.Combobox — a ttk.Combobox's dropdown can't be colored per item,
         # but tk.Menu's add_command can, so every status stands apart here
         # the same way it does in the badges elsewhere.
-        _STATUS_LABEL_LIST = ["Owned"] + [
+        # Status is optional, as on the phone: "No status" (the default for a new game) keeps the
+        # game in the library without calling it Owned, Wishlist, etc.
+        _NO_STATUS = "No status"
+        _STATUS_LABEL_LIST = [_NO_STATUS, "Owned"] + [
             bgg.STATUS_LABELS[f] for f in bgg.STATUS_FLAGS if f != "own"
         ]
         _label_to_flag = {bgg.STATUS_LABELS[f]: f for f in bgg.STATUS_FLAGS}
         if is_new:
-            _current_status_label = "Owned"
+            _current_status_label = _NO_STATUS
         else:
             with db.connect() as c:
                 _gi = db.get_game(c, d.bgg_id)
-            _current_status_label = bgg.STATUS_LABELS.get(
-                _gi["bgg_status"] if _gi else None, "Owned")
+            if _gi and _gi["bgg_status"]:
+                _current_status_label = bgg.STATUS_LABELS.get(_gi["bgg_status"], "Owned")
+            else:
+                _current_status_label = "Owned" if (_gi and _gi["own"] == 1) else _NO_STATUS
         status_var = tk.StringVar(value=_current_status_label)
-        ttk.Label(dlg, text="Collection",
+        ttk.Label(dlg, text="Status (optional)",
                   font=("Segoe UI", 9, "bold")).grid(row=14 + _roff, column=0, **lpad)
 
         def _status_colors_for(label: str) -> dict:
+            if label == _NO_STATUS:
+                return {"bg": C_LINE_100, "text": C_INK_600}
             return bgg.STATUS_COLORS.get(_label_to_flag.get(label, "own"), bgg.STATUS_COLORS["own"])
 
         status_btn = tk.Menubutton(
@@ -5711,7 +5745,7 @@ class App(tk.Tk):
                 "is_cooperative": _COOP_VALUES[coop_var.get()],
                 "base_game_id":   d.base_game_id,
                 "base_game_name": d.base_game_name,
-                "bgg_status":    {v: k for k, v in bgg.STATUS_LABELS.items()}[status_var.get()],
+                "bgg_status":    {v: k for k, v in bgg.STATUS_LABELS.items()}.get(status_var.get()),
             }
             with db.connect() as c:
                 # Auto-lock any fields the user explicitly changed vs the DB.
@@ -6138,6 +6172,70 @@ class App(tk.Tk):
         ttk.Button(dialog, text="Check Out", command=confirm).grid(row=next_row, column=1, padx=12, pady=(0, 12), sticky="we")
         dialog.bind("<Escape>", lambda *_: dialog.destroy())
         dialog.grab_set()
+
+    def _choose_game(self, title: str, prompt: str, games: list, on_pick) -> None:
+        """Small searchable list of games; picking one (double-click, Enter or OK) calls on_pick(game)."""
+        win = tk.Toplevel(self)
+        win.title(title)
+        win.transient(self)
+        win.configure(bg=C_BG)
+        ttk.Label(win, text=prompt).pack(anchor="w", padx=16, pady=(14, 6))
+        q = tk.StringVar()
+        ent = ttk.Entry(win, textvariable=q, width=44)
+        ent.pack(fill="x", padx=16)
+        lb = tk.Listbox(win, height=14, activestyle="dotbox", exportselection=False)
+        lb.pack(fill="both", expand=True, padx=16, pady=8)
+        shown: list = []
+
+        def _fill(*_):
+            term = q.get().strip().lower()
+            shown[:] = [g for g in games if term in g["name"].lower()]
+            lb.delete(0, "end")
+            for g in shown:
+                lb.insert("end", g["name"])
+            if shown:
+                lb.selection_set(0)
+
+        def _ok(*_):
+            sel = lb.curselection()
+            if not sel:
+                return
+            g = shown[sel[0]]
+            win.destroy()
+            on_pick(g)
+
+        q.trace_add("write", _fill)
+        lb.bind("<Double-Button-1>", _ok)
+        lb.bind("<Return>", _ok)
+        ent.bind("<Return>", _ok)
+        ent.bind("<Down>", lambda e: (lb.focus_set(), None))
+        row = ttk.Frame(win)
+        row.pack(anchor="e", padx=16, pady=(0, 14))
+        ttk.Button(row, text="Cancel", command=win.destroy).pack(side="left", padx=(0, 6))
+        ttk.Button(row, text="OK", command=_ok).pack(side="left")
+        win.bind("<Escape>", lambda *_: win.destroy())
+        _fill()
+        ent.focus_set()
+        win.grab_set()
+
+    def on_quick_check_out(self) -> None:
+        """Dashboard quick action: choose an owned game that's on the shelf, then check it out."""
+        with db.connect() as c:
+            out_ids = {r[0] for r in c.execute("SELECT game_id FROM loans WHERE returned_at IS NULL")}
+            pool = [g for g in db.list_games(c) if g["own"] == 1 and g["bgg_id"] not in out_ids]
+        if not pool:
+            messagebox.showinfo("Check out", "Every game you own is already checked out.")
+            return
+        self._choose_game("Check out", "Which game is going out?", pool, self.on_check_out)
+
+    def on_quick_check_in(self) -> None:
+        """Dashboard quick action: choose a checked-out game, then check it in."""
+        with db.connect() as c:
+            pool = [g for g in (db.get_game(c, r["bgg_id"]) for r in db.currently_checked_out(c)) if g]
+        if not pool:
+            messagebox.showinfo("Check in", "Nothing is checked out right now.")
+            return
+        self._choose_game("Check in", "Which game came back?", pool, self.on_check_in)
 
     def on_check_in(self, game) -> None:
         with db.connect() as c:
@@ -7271,6 +7369,84 @@ class App(tk.Tk):
         self.refresh_dashboard()
 
     # ---------- details ----------
+
+    def on_compare_side_by_side(self) -> None:
+        """Two collections next to each other: only in the first, in both, only in the second
+        (the phone app's Compare screen). Double-click a game to open its details."""
+        with db.connect() as c:
+            cols = [r for r in db.list_collections(c) if r["game_count"]]
+        if len(cols) < 2:
+            messagebox.showinfo("Compare collections",
+                                "Add or sync at least two collections to compare them.")
+            return
+        names = [r["name"] for r in cols]
+        ids = {r["name"]: r["id"] for r in cols}
+        win = tk.Toplevel(self)
+        win.title("Compare Collections")
+        win.transient(self)
+        win.configure(bg=C_BG)
+        win.geometry("980x560")
+        top = ttk.Frame(win)
+        top.pack(fill="x", padx=16, pady=(14, 8))
+        a_var, b_var = tk.StringVar(value=names[0]), tk.StringVar(value=names[1])
+        ttk.Label(top, text="Compare").pack(side="left")
+        a_cb = ttk.Combobox(top, textvariable=a_var, values=names, state="readonly", width=26)
+        a_cb.pack(side="left", padx=6)
+        ttk.Label(top, text="with").pack(side="left")
+        b_cb = ttk.Combobox(top, textvariable=b_var, values=names, state="readonly", width=26)
+        b_cb.pack(side="left", padx=6)
+        grid = ttk.Frame(win)
+        grid.pack(fill="both", expand=True, padx=16, pady=(0, 8))
+        cols_ui = []
+        for i in range(3):
+            grid.columnconfigure(i, weight=1, uniform="cmp")
+            f = ttk.Frame(grid)
+            f.grid(row=0, column=i, sticky="nsew", padx=(0 if i == 0 else 6, 0))
+            hdr = ttk.Label(f, font=self.FONTS["body_strong"])
+            hdr.pack(anchor="w", pady=(0, 4))
+            lb = tk.Listbox(f, activestyle="dotbox", exportselection=False)
+            sb = ttk.Scrollbar(f, orient="vertical", command=lb.yview)
+            lb.configure(yscrollcommand=sb.set)
+            sb.pack(side="right", fill="y")
+            lb.pack(side="left", fill="both", expand=True)
+            cols_ui.append((hdr, lb))
+        grid.rowconfigure(0, weight=1)
+        shown: dict = {}
+        last = {"a": a_var.get(), "b": b_var.get()}
+
+        def _refresh(*_):
+            # Never compare a collection with itself: picking the other side's swaps them.
+            if a_var.get() == b_var.get():
+                if last["a"] != a_var.get():
+                    b_var.set(last["a"])
+                else:
+                    a_var.set(last["b"])
+            last["a"], last["b"] = a_var.get(), b_var.get()
+            with db.connect() as c:
+                res = db.compare_collections(c, ids[a_var.get()], ids[b_var.get()])
+            titles = [f"Only in {a_var.get()}", "In both", f"Only in {b_var.get()}"]
+            for (hdr, lb), key, title in zip(cols_ui, ("a", "both", "b"), titles):
+                rows = res[key]
+                hdr.configure(text=f"{title} ({len(rows)})")
+                lb.delete(0, "end")
+                for g in rows:
+                    lb.insert("end", g["name"])
+                shown[lb] = rows
+
+        def _open(event):
+            lb = event.widget
+            sel = lb.curselection()
+            if sel:
+                self.show_details(shown[lb][sel[0]])
+
+        for _, lb in cols_ui:
+            lb.bind("<Double-Button-1>", _open)
+            lb.bind("<Return>", _open)
+        a_cb.bind("<<ComboboxSelected>>", _refresh)
+        b_cb.bind("<<ComboboxSelected>>", _refresh)
+        ttk.Button(win, text="Close", command=win.destroy).pack(anchor="e", padx=16, pady=(0, 14))
+        win.bind("<Escape>", lambda *_: win.destroy())
+        _refresh()
 
     def show_details(self, game) -> None:
         win = tk.Toplevel(self)

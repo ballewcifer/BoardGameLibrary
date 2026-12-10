@@ -320,7 +320,8 @@ def _status_where(owned_only: bool, status) -> tuple[str, list]:
 
     status accepts a single value (back-compat) or a list for a multi-select
     filter (e.g. ["wishlist", "fortrade"] — match any of them).
-    None/empty      — respect owned_only (default behavior, unchanged).
+    None/empty      — respect owned_only: owned games plus games with no status at all
+                      (added with the status left blank, as the phone app allows).
     "all"           — every game regardless of own/bgg_status; overrides
                       every other value if present alongside them.
     "owned"         — own = 1 (the authoritative ownership flag — works even
@@ -330,7 +331,7 @@ def _status_where(owned_only: bool, status) -> tuple[str, list]:
     """
     statuses = [] if not status else ([status] if isinstance(status, str) else list(status))
     if not statuses:
-        return ("own = 1" if owned_only else "1"), []
+        return ("(own = 1 OR bgg_status IS NULL)" if owned_only else "1"), []
     if "all" in statuses:
         return "1", []
     conditions: list[str] = []
@@ -343,7 +344,7 @@ def _status_where(owned_only: bool, status) -> tuple[str, list]:
         conditions.append(f"bgg_status IN ({placeholders})")
         params.extend(flags)
     if not conditions:
-        return ("own = 1" if owned_only else "1"), []
+        return ("(own = 1 OR bgg_status IS NULL)" if owned_only else "1"), []
     return " OR ".join(conditions), params
 
 
@@ -637,6 +638,38 @@ def remove_game_from_collection(c: sqlite3.Connection, game_id: int, collection_
         "DELETE FROM game_collections WHERE game_id = ? AND collection_id = ?",
         (game_id, collection_id),
     )
+
+
+def games_in_no_collection(c: sqlite3.Connection) -> list[dict]:
+    """Games in no collection at all while at least one BGG collection exists: after a sync these
+    are games that left your BGG collection (or were added by hand). `plays` is how many logged
+    plays would be deleted with the game. Same rule as the phone app's gamesInNoCollection()."""
+    synced = c.execute("SELECT COUNT(*) FROM collections "
+                       "WHERE bgg_username IS NOT NULL AND bgg_username <> ''").fetchone()[0]
+    if not synced:
+        return []
+    rows = c.execute(
+        "SELECT g.bgg_id, g.name, (SELECT COUNT(*) FROM plays p WHERE p.game_id = g.bgg_id) AS plays "
+        "FROM games g WHERE NOT EXISTS (SELECT 1 FROM game_collections gc WHERE gc.game_id = g.bgg_id) "
+        f"ORDER BY {_NAME_SORT_KEY}").fetchall()
+    return [dict(r) for r in rows]
+
+
+def compare_collections(c: sqlite3.Connection, a: int, b: int) -> dict[str, list]:
+    """Side-by-side compare of two collections: {'a': only in A, 'both': in both, 'b': only in B},
+    each a list of game rows sorted by name. Same buckets as the phone app's Compare screen."""
+    m = game_collection_map(c)
+    out: dict[str, list] = {"a": [], "both": [], "b": []}
+    for g in c.execute(f"SELECT * FROM games ORDER BY {_NAME_SORT_KEY}").fetchall():
+        cols = m.get(g["bgg_id"], set())
+        in_a, in_b = a in cols, b in cols
+        if in_a and in_b:
+            out["both"].append(g)
+        elif in_a:
+            out["a"].append(g)
+        elif in_b:
+            out["b"].append(g)
+    return out
 
 
 def game_collection_map(c: sqlite3.Connection) -> dict[int, set]:

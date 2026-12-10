@@ -489,3 +489,13 @@ img { max-width: 100%; display: block; }
   position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; border: 0;
   overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
 }
+
+.left-bgg-list { list-style: none; padding: 0; margin: 8px 0 12px; max-height: 260px; overflow-y: auto; }
+.left-bgg-list li { padding: 3px 0; }
+
+/* Compare collections side by side: three columns on a wide screen, stacked on a phone */
+.compare-pick { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
+.compare-cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+@media (max-width: 760px) { .compare-cols { grid-template-columns: 1fr; } }
+.compare-list { list-style: none; padding: 0; margin: 0; max-height: 65vh; overflow-y: auto; }
+.compare-list li { padding: 4px 0; border-bottom: 1px solid var(--border); }

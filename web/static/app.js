@@ -238,6 +238,7 @@ function pollSyncStatus() {
         badge.textContent = s.running ? '⟳ ' + s.message : s.message;
       }
       if (s.running) setTimeout(pollSyncStatus, 2000);
+      else if (s.left_count) location.href = '/';   // the Dashboard asks about games no longer on BGG
     })
     .catch(() => {});
 }
