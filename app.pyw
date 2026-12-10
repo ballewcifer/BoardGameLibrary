@@ -270,7 +270,7 @@ THEMES: dict = {
                           "blue600": "#0072B2", "blue700": "#005B8F", "blue800": "#00466E", "blue050": "#E1F0F8"},
 }
 
-# Per-theme extras (identical values on web + mobile): header/tab-strip/status bars use the
+# Per-theme extras (identical values on mobile): header/tab-strip/status bars use the
 # theme's own mid-tone, four dashboard card colours from a neighbouring-hue family, an accent
 # stripe under the header, and a canvas/border tint from the theme hue.
 THEME_EXTRA: dict = {
@@ -1207,9 +1207,9 @@ class App(tk.Tk):
         )
         self._hdr_title.pack(side="left")
 
-        # Accent stripe under the app bar
+        # The accent stripe under the app bar was dropped in 7.7; the frame is kept (unpacked)
+        # because theme switching still recolours it.
         self._hdr_stripe = tk.Frame(self, bg=C_STRIPE, height=4)
-        self._hdr_stripe.pack(side="top", fill="x")
 
     def _build_toolbar(self, parent=None) -> None:
         """Toolbar (search + segmented view toggle), filter bar, and chips row.
@@ -1247,8 +1247,8 @@ class App(tk.Tk):
                    command=lambda: self.search_var.set("")).pack(side="left", padx=(SP["xs"], 0))
 
         # Add Game — a persistent, always-visible primary action (was
-        # previously reachable only via Library → Add Game…; mobile and web
-        # both surface it as a standing button, so the desktop toolbar
+        # previously reachable only via Library → Add Game…; mobile
+        # surfaces it as a standing button, so the desktop toolbar
         # should too rather than relying on the menu bar alone).
         # Same width, bottom-aligned with the dropdowns beside them, and flush
         # with the bar's right edge so they line up with the Sort control
@@ -1262,7 +1262,7 @@ class App(tk.Tk):
         view_field = ttk.Frame(bar, style="Filter.TFrame")
         view_field.pack(side="right", padx=(0, SP["lg"]), anchor="s")
         ttk.Label(view_field, text="VIEW", style="Filter.TLabel").pack(anchor="w")
-        # Shelf = covers only (like looking at a shelf), as on the phone and the Web.
+        # Shelf = covers only (like looking at a shelf), as on the phone.
         _VIEW_LABELS = {"cards": "Cards", "shelf": "Shelf", "table": "Table"}
         self._view_var = tk.StringVar(value=_VIEW_LABELS.get(self._view_mode, "Cards"))
         view_cb = ttk.Combobox(view_field, textvariable=self._view_var,
@@ -1975,6 +1975,7 @@ class App(tk.Tk):
         self.games_tree.bind("<Double-1>",  self._on_table_double_click)
         self.games_tree.bind("<Return>",    self._on_table_return)
         self.games_tree.bind("<Button-3>",  self._on_table_right_click)
+        self._add_column_chooser(self.games_tree, "games", keep=("name",))
         # Keyboard equivalent of right-click, for users who can't/don't use a mouse.
         self.games_tree.bind("<App>",       self._on_table_menu_key)
         self.games_tree.bind("<Shift-F10>", self._on_table_menu_key)
@@ -2983,6 +2984,60 @@ class App(tk.Tk):
             arrow = (" ▲" if not self._sort_rev else " ▼") if c == col else ""
             self.games_tree.heading(c, text=lbl + arrow)
 
+    # ── Show / hide table columns ─────────────────────────────────────────
+    def _add_column_chooser(self, tree: ttk.Treeview, key: str, keep: tuple = ("game",)) -> None:
+        """Right-click any column heading of this table to show or hide columns. The choice
+        is remembered in settings under hidden_columns[key]. Columns in `keep` (and the first
+        column) can't be hidden, so a row always says what it is."""
+        self._col_keep = getattr(self, "_col_keep", {})
+        cols = list(tree["columns"])
+        self._col_keep[key] = (set(keep) & set(cols)) | {cols[0]}
+        hidden = set(self.settings.get("hidden_columns", {}).get(key, [])) - self._col_keep[key]
+        tree.configure(displaycolumns=[c for c in cols if c not in hidden] or cols)
+
+        def _on_heading_right_click(event):
+            if tree.identify_region(event.x, event.y) == "heading":
+                self._column_menu(tree, key, event.x_root, event.y_root)
+                return "break"
+        tree.bind("<Button-3>", _on_heading_right_click, add="+")
+
+    def _column_menu(self, tree: ttk.Treeview, key: str, x: int, y: int) -> None:
+        """Popup of checkboxes, one per column, plus Show all columns."""
+        cols = list(tree["columns"])
+        shown = [c for c in tree["displaycolumns"] if c != "#all"] or cols
+        menu = tk.Menu(self, tearoff=0)
+        menu.add_command(label="Show columns", state="disabled")
+        menu._vars = []   # keep the BooleanVars alive while the menu is open
+        for c in cols:
+            label = tree.heading(c, "text").replace(" ▲", "").replace(" ▼", "").strip() or c.title()
+            var = tk.BooleanVar(value=c in shown)
+            menu._vars.append(var)
+            menu.add_checkbutton(label=label, variable=var,
+                                 state="disabled" if c in self._col_keep.get(key, ()) else "normal",
+                                 command=lambda c=c, v=var: self._set_column_shown(tree, key, c, v.get()))
+        menu.add_separator()
+        menu.add_command(label="Show all columns",
+                         command=lambda: self._set_column_shown(tree, key, None, True))
+        try:
+            menu.tk_popup(x, y)
+        finally:
+            menu.grab_release()
+
+    def _set_column_shown(self, tree: ttk.Treeview, key: str, col, show: bool) -> None:
+        cols = list(tree["columns"])
+        all_hidden = self.settings.setdefault("hidden_columns", {})
+        hidden = set(all_hidden.get(key, []))
+        if col is None:
+            hidden = set()
+        elif show:
+            hidden.discard(col)
+        else:
+            hidden.add(col)
+        hidden -= self._col_keep.get(key, set())
+        all_hidden[key] = sorted(hidden)
+        config.save(self.settings)
+        tree.configure(displaycolumns=[c for c in cols if c not in hidden] or cols)
+
     def _make_sortable(self, tree: ttk.Treeview, base_headings: dict) -> None:
         """Wire click-to-sort on every column heading of a Treeview. Sorts the
         already-populated rows in place, in-memory-and-DB-agnostic — works on
@@ -3641,6 +3696,7 @@ class App(tk.Tk):
         self.members_tree.column("since", width=160, anchor="center")
         self.members_tree.pack(fill="both", expand=True, pady=(SP["md"], 0))
         self.members_tree.bind("<Double-1>", self._on_member_double_click)
+        self._add_column_chooser(self.members_tree, "friends")
         self.members_tree.bind("<Return>",   self._on_member_return)
 
         ttk.Label(frame, text="Double-click a friend to see their checkout history, "
@@ -3956,6 +4012,7 @@ class App(tk.Tk):
         self.history_tree.pack(fill="both", expand=True, pady=(SP["md"], 0))
         self.history_tree.bind("<Double-1>", self._on_history_double_click)
         self.history_tree.bind("<Button-3>", self._on_history_right_click)
+        self._add_column_chooser(self.history_tree, "history_checkouts")
         self.history_tree.bind("<Return>",   self._on_history_return)
         # Keyboard equivalent of right-click, for users who can't/don't use a mouse.
         self.history_tree.bind("<App>",       self._on_history_menu_key)
@@ -3984,6 +4041,7 @@ class App(tk.Tk):
         self.history_plays_tree.heading("winner",   text="Winner",   anchor="center")
         self.history_plays_tree.heading("duration", text="Duration", anchor="center")
         self._make_sortable(self.history_plays_tree, self._history_plays_headings)
+        self._add_column_chooser(self.history_plays_tree, "history_plays")
         self.history_plays_tree.column("game",     width=220, anchor="center")
         self.history_plays_tree.column("date",     width=110, anchor="center", stretch=False)
         self.history_plays_tree.column("players",  width=240, anchor="center")
@@ -6382,19 +6440,27 @@ class App(tk.Tk):
         ttk.Label(frame, text="Plays", style="Section.TLabel").pack(anchor="w")
         ttk.Separator(frame, orient="horizontal").pack(fill="x", pady=(SP["xs"], SP["md"]))
 
+        # Two rows so nothing gets cut off on a narrower window or at larger text sizes:
+        # actions on the play first, then filtering and the other views.
+        actions = ttk.Frame(frame)
+        actions.pack(fill="x", pady=(0, SP["xs"]))
         controls = ttk.Frame(frame)
         controls.pack(fill="x", pady=(0, SP["sm"]))
 
         # Primary action first; everything else is Ghost / Quiet
-        ttk.Button(controls, text="Log Play…", command=lambda: self.on_log_play(
+        ttk.Button(actions, text="Log Play…", command=lambda: self.on_log_play(
             {"name": self.plays_game_var.get()}
             if self.plays_game_var.get().strip() not in ("", "All games") else None
         )).pack(side="left")
-        ttk.Button(controls, text="Edit selected", style="Ghost.TButton",
+        ttk.Button(actions, text="Edit selected", style="Ghost.TButton",
                    command=self.on_edit_play).pack(side="left", padx=(SP["sm"], 0))
+        ttk.Button(actions, text="Duplicate selected", style="Ghost.TButton",
+                   command=self.on_duplicate_play).pack(side="left", padx=(SP["sm"], 0))
+        ttk.Button(actions, text="Delete selected", style="Danger.TButton",
+                   command=self.on_delete_play).pack(side="right")
 
         ttk.Label(controls, text="FILTER BY GAME", style="Filter.TLabel"
-                  ).pack(side="left", padx=(SP["md"], SP["xs"]))
+                  ).pack(side="left", padx=(0, SP["xs"]))
         # Starts empty (unfiltered) rather than pre-filled with "All games" — "All games" is
         # still a valid thing to type/pick, it's just no longer the default shown text.
         self.plays_game_var = tk.StringVar(value="")
@@ -6419,10 +6485,13 @@ class App(tk.Tk):
                                      command=self._toggle_stats)
         self._stats_btn.pack(side="left", padx=(SP["xs"], 0))
 
-        ttk.Button(controls, text="Delete selected", style="Danger.TButton",
-                   command=self.on_delete_play).pack(side="right")
-        ttk.Button(controls, text="Duplicate selected", style="Ghost.TButton",
-                   command=self.on_duplicate_play).pack(side="right", padx=(0, SP["sm"]))
+        self._plays_cols_btn = ttk.Button(
+            controls, text="Columns…", style="Ghost.TButton",
+            command=lambda: self._column_menu(self.plays_tree, "plays",
+                                              self._plays_cols_btn.winfo_rootx(),
+                                              self._plays_cols_btn.winfo_rooty()
+                                              + self._plays_cols_btn.winfo_height()))
+        self._plays_cols_btn.pack(side="right")
 
         # One-line "how often have I played this?" summary for the chosen game.
         self.plays_summary_var = tk.StringVar(value="")
@@ -6462,6 +6531,7 @@ class App(tk.Tk):
         self.plays_tree.configure(yscrollcommand=vsb.set)
         self.plays_tree.pack(side="left", fill="both", expand=True)
         vsb.pack(side="left", fill="y")
+        self._add_column_chooser(self.plays_tree, "plays")
         self.plays_tree.bind("<Double-1>", lambda *_: self.on_edit_play())
         self.plays_tree.bind("<Return>",   lambda *_: self.on_edit_play())
 
@@ -8135,7 +8205,7 @@ class App(tk.Tk):
         app's own export). Adds whatever is missing — games, friends,
         collections and their membership, plays, loans, game notes/ratings —
         without touching existing data. Mirrors mobile's importBackup(); the
-        merge itself is shared with the web app (db.restore_backup_tables)."""
+        merge itself lives in db.restore_backup_tables."""
         import json as _json
 
         try:

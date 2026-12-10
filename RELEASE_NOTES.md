@@ -1,5 +1,14 @@
 # Release Notes
 
+## Desktop v7.7.0 - Hide table columns, tidier Plays buttons
+
+- **Hide columns you don't need.** Right-click any column heading on the Games table, Plays, History or Friends and tick columns on or off. On Plays there's also a **Columns…** button. Your choice is remembered. The game or name column always stays.
+- **Plays buttons on two rows**, so **Duplicate selected** and the rest are never cut off on a narrower window or at larger text sizes.
+- **No accent stripe under the header**, for a cleaner top bar.
+- **The self-hosted Web version is retired.** Desktop (Windows and macOS) and the phone app carry on. Your library is unaffected, because Web used the same library file as Desktop.
+
+---
+
 ## Desktop and Web v7.6.0 - Compare side by side, Shelf view, quick check out and check in
 
 Catches Desktop and Web up with the phone app (3.0.4).

@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Sets up Board Game Library (desktop/web + mobile) on a new Windows machine.
+  Sets up Board Game Library (desktop + mobile) on a new Windows machine.
 
 .DESCRIPTION
   Clones both repos into a plain local folder, installs dependencies, and
@@ -81,15 +81,14 @@ function Clone-Or-Pull($name, $url, $path) {
         }
     }
 }
-Clone-Or-Pull "Desktop/web repo" "https://github.com/ballewcifer/BoardGameLibrary.git" $DesktopRepo
+Clone-Or-Pull "Desktop repo" "https://github.com/ballewcifer/BoardGameLibrary.git" $DesktopRepo
 Clone-Or-Pull "Mobile repo"      "https://github.com/ballewcifer/BoardGameLibraryMobile.git" $MobileRepo
 
 # ── Dependencies ─────────────────────────────────────────────────────────────
-Section "Desktop/web Python dependencies"
+Section "Desktop Python dependencies"
 try {
     Push-Location $DesktopRepo
     pip install pyinstaller pillow certifi keyring | Out-Null
-    if (Test-Path "requirements-web.txt") { pip install -r requirements-web.txt | Out-Null }
     Ok "installed"
 } catch {
     Fail "pip install failed: $_"
@@ -144,7 +143,7 @@ else { Warn "Google Play service account key missing -- see this project's 'setu
 
 # ── Summary ──────────────────────────────────────────────────────────────────
 Section "Summary"
-Write-Host "Desktop/web: $DesktopRepo"
+Write-Host "Desktop: $DesktopRepo"
 Write-Host "Mobile:      $MobileRepo"
 Write-Host "`nAddress any WARN/FAIL lines above. For store credentials and verification,"
 Write-Host "open Claude Code in $DesktopRepo and run the 'setup-new-machine' skill."

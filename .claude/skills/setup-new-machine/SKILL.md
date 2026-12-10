@@ -1,11 +1,11 @@
 ---
 name: setup-new-machine
-description: Fully set up Board Game Library (desktop/web + mobile) on a new machine — clone both repos outside any cloud-sync folder, install dependencies, verify GitHub/EAS auth, and place store submission credentials. Use when setting up development on a new computer, or when the user asks to set up/onboard a new machine for this project.
+description: Fully set up Board Game Library (desktop + mobile) on a new machine — clone both repos outside any cloud-sync folder, install dependencies, verify GitHub/EAS auth, and place store submission credentials. Use when setting up development on a new computer, or when the user asks to set up/onboard a new machine for this project.
 ---
 
 # Set up Board Game Library on a new machine
 
-This project spans two GitHub repos: desktop/web (`BoardGameLibrary`, this
+This project spans two GitHub repos: desktop (`BoardGameLibrary`, this
 repo) and mobile (`BoardGameLibraryMobile`). This skill brings a new machine
 to full parity with an existing dev machine — cloned repos, installed
 dependencies, and verified access to GitHub, EAS, and (optionally) the app
@@ -37,8 +37,8 @@ suggest a plain local path (e.g. `C:\Dev\`) instead — don't proceed silently.
    powershell -ExecutionPolicy Bypass -File scripts\setup-new-machine.ps1
    ```
    (add `-DevRoot <path>` to use somewhere other than `C:\Dev`). This clones
-   or updates both repos, installs Python deps (desktop/web: pyinstaller,
-   pillow, certifi, keyring, plus `requirements-web.txt`) and npm deps
+   or updates both repos, installs Python deps (desktop: pyinstaller,
+   pillow, certifi, keyring) and npm deps
    (mobile), and reports GitHub CLI / EAS CLI auth status. Read its output —
    every line is OK, WARN, or FAIL.
 
@@ -105,7 +105,7 @@ suggest a plain local path (e.g. `C:\Dev\`) instead — don't proceed silently.
   that already has both repos just pulls latest and re-verifies rather than
   re-cloning or failing.
 - If the project's dependency list changes (a new Python package for
-  desktop/web, a new required CLI tool), update both this file and the
+  desktop, a new required CLI tool), update both this file and the
   script together so they stay in sync.
 - `eas.json`'s `submit.production` block is the single source of truth for
   which credential filenames/IDs are expected — read it rather than assuming
