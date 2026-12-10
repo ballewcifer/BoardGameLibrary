@@ -14,6 +14,7 @@ import traceback
 from datetime import datetime
 from pathlib import Path
 from tkinter import filedialog, messagebox, simpledialog, ttk
+from tkinter import font as tkfont
 try:
     from tkcalendar import DateEntry as _DateEntry
     _HAVE_CAL = True
@@ -301,6 +302,7 @@ THEME_EXTRA: dict = {
 }
 
 C_HDR = "#1B4B79"; C_FTR = "#1B4B79"; C_STRIPE = "#6C5AE2"
+DATE_SAMPLE = "12/31/2026"   # widest date as shown in tables, for sizing date columns
 C_CARDS = ("#1B4B79", "#5B55CD", "#226F72", "#8D3EC6")
 
 
@@ -1036,7 +1038,7 @@ class App(tk.Tk):
         # ── Treeview (table view) ──────────────────────────────────────────────
         s.configure("Treeview",
             background=C_SURFACE, fieldbackground=C_SURFACE,
-            foreground=C_INK_900, rowheight=32, borderwidth=0,
+            foreground=C_INK_900, rowheight=self._table_row_height(), borderwidth=0,
             font=self.FONTS["body"])
         s.configure("Treeview.Heading",
             background=C_HDR, foreground=C_SURFACE,
@@ -1155,6 +1157,9 @@ class App(tk.Tk):
         self._collection_sig = None      # force the collection tab bar to recolour
         self.refresh_games()
         self.refresh_dashboard()
+        # Re-shade the other tables in the new theme's tint.
+        for t in (self.members_tree, self.plays_tree, self.history_tree):
+            self._stripe_rows(t)
         self.status(f"Theme: {name}")
 
     def _recolor_tk(self, mapping: dict) -> None:
@@ -1598,7 +1603,7 @@ class App(tk.Tk):
         self.nb.add(self.games_tab, text="Games")
         self.nb.add(self.members_tab, text="Friends")
         self.nb.add(self.plays_tab, text="Plays")
-        self.nb.add(self.history_tab, text="History")
+        self.nb.add(self.history_tab, text="Lending")
 
         self._build_games_tab()
         self._build_members_tab()
@@ -1781,8 +1786,7 @@ class App(tk.Tk):
         _actions = [
             ("🏆  Log a play",   lambda: self.on_log_play(None)),
             ("🎲  Game Picker",  self.on_random_game),
-            ("📤  Check out",    self.on_quick_check_out),
-            ("📥  Check in",     self.on_quick_check_in),
+            ("🔁  Lending",      self.on_quick_lending),
             ("➕  Add a game",   self.on_add_game),
             ("👤  Add a friend", self.on_add_member),
         ]
@@ -1819,6 +1823,9 @@ class App(tk.Tk):
                 tree.insert("", "end", iid=str(row["bgg_id"]),
                             values=(row["game_name"], borrower, since, due),
                             tags=("overdue",) if overdue else ())
+            self._tidy_table(tree, left=("Game", "Borrower"),
+                             fit={"Since": DATE_SAMPLE, "Due": DATE_SAMPLE + " (Overdue)"})
+            self._stripe_rows(tree)
             tree.pack(fill="x")
 
             def _check_in_from_dashboard(event) -> None:
@@ -1976,6 +1983,7 @@ class App(tk.Tk):
         self.games_tree.bind("<Return>",    self._on_table_return)
         self.games_tree.bind("<Button-3>",  self._on_table_right_click)
         self._add_column_chooser(self.games_tree, "games", keep=("name",))
+        self._tidy_table(self.games_tree, left=("name", "status"))
         # Keyboard equivalent of right-click, for users who can't/don't use a mouse.
         self.games_tree.bind("<App>",       self._on_table_menu_key)
         self.games_tree.bind("<Shift-F10>", self._on_table_menu_key)
@@ -2043,10 +2051,7 @@ class App(tk.Tk):
         elif tab == 3:
             self.plays_tree.yview_scroll(delta, "units")
         elif tab == 4:
-            if self.history_mode.get() == "plays":
-                self.history_plays_tree.yview_scroll(delta, "units")
-            else:
-                self.history_tree.yview_scroll(delta, "units")
+            self.history_tree.yview_scroll(delta, "units")
 
     def _bind_wheel_recursive(self, widget) -> None:
         """Bind MouseWheel on *widget* and every descendant to _on_scroll.
@@ -2967,6 +2972,7 @@ class App(tk.Tk):
                     n_plays if n_plays else "—",
                 ),
             )
+        self._stripe_rows(self.games_tree)
 
     def _sort_table(self, col: str) -> None:
         if self._sort_col == col:
@@ -2983,6 +2989,37 @@ class App(tk.Tk):
         for c, lbl in _labels.items():
             arrow = (" ▲" if not self._sort_rev else " ▼") if c == col else ""
             self.games_tree.heading(c, text=lbl + arrow)
+
+    # ── Easier-to-read tables ─────────────────────────────────────────────
+    def _table_row_height(self) -> int:
+        """Comfortable row height for the body font at the current display scaling."""
+        try:
+            return max(32, int(tkfont.Font(font=self.FONTS["body"]).metrics("linespace") * 1.7))
+        except Exception:
+            return 36
+
+    def _tidy_table(self, tree: ttk.Treeview, left=(), fit=None) -> None:
+        """Left-align text columns (easier to scan down than centred text) and size the
+        columns in `fit` ({col: widest sample text}) so their contents are never cut off."""
+        f = tkfont.Font(font=self.FONTS["body"])
+        for c in left:
+            tree.column(c, anchor="w")
+            tree.heading(c, anchor="w")
+        for c, sample in (fit or {}).items():
+            head = tree.heading(c, "text") + " ▼"
+            w = max(f.measure(sample), tkfont.Font(font=self.FONTS["label"]).measure(head)) + 28
+            tree.column(c, width=w, minwidth=w, stretch=False)
+
+    def _stripe_rows(self, tree: ttk.Treeview) -> None:
+        """Shade every other row so a long row is easy to follow across a wide window.
+        Row tags that set their own background (status tints, checked out) still win,
+        because they were configured first."""
+        tree.tag_configure("odd_row", background=_mix(C_BG, C_LINE_100, 0.4))
+        for i, iid in enumerate(tree.get_children("")):
+            tags = [t for t in tree.item(iid, "tags") if t != "odd_row"]
+            if i % 2:
+                tags.append("odd_row")
+            tree.item(iid, tags=tags)
 
     # ── Show / hide table columns ─────────────────────────────────────────
     def _add_column_chooser(self, tree: ttk.Treeview, key: str, keep: tuple = ("game",)) -> None:
@@ -3071,12 +3108,14 @@ class App(tk.Tk):
         items.sort(key=keyfn, reverse=reverse)
         for index, iid in enumerate(items):
             tree.move(iid, "", index)
+        self._stripe_rows(tree)
 
     def _reapply_sort(self, tree: ttk.Treeview, base_headings: dict) -> None:
         """Re-apply the last sort for this tree after its rows were refreshed."""
         col, reverse = self._tv_sort_state.get(id(tree), (None, False))
         if col:
             self._apply_sort(tree, col, reverse)
+        self._stripe_rows(tree)
 
     def _table_selected_game(self) -> Optional[dict]:
         sel = self.games_tree.selection()
@@ -3697,6 +3736,7 @@ class App(tk.Tk):
         self.members_tree.pack(fill="both", expand=True, pady=(SP["md"], 0))
         self.members_tree.bind("<Double-1>", self._on_member_double_click)
         self._add_column_chooser(self.members_tree, "friends")
+        self._tidy_table(self.members_tree, left=("name", "bgg"), fit={"since": DATE_SAMPLE})
         self.members_tree.bind("<Return>",   self._on_member_return)
 
         ttk.Label(frame, text="Double-click a friend to see their checkout history, "
@@ -3912,6 +3952,9 @@ class App(tk.Tk):
                             fmt_date(loan["returned_at"]) or "⬤ still out",
                             loan["notes"] or "",
                         ))
+        self._tidy_table(tree, left=("game", "notes"),
+                         fit={"out": DATE_SAMPLE, "returned": "⬤ still out"})
+        self._stripe_rows(tree)
 
         summary = ttk.Label(
             win,
@@ -3945,35 +3988,10 @@ class App(tk.Tk):
         frame = ttk.Frame(self.history_tab, padding=SP["lg"])
         frame.pack(fill="both", expand=True)
 
-        ttk.Label(frame, text="History", style="Section.TLabel").pack(anchor="w")
+        ttk.Label(frame, text="Lending", style="Section.TLabel").pack(anchor="w")
         ttk.Separator(frame, orient="horizontal").pack(fill="x", pady=(SP["xs"], SP["md"]))
 
-        # ── Mode toggle ──────────────────────────────────────────────────────
-        top_bar = ttk.Frame(frame)
-        top_bar.pack(fill="x", pady=(0, SP["sm"]))
-        self.history_mode = tk.StringVar(value="checkouts")
-        seg = tk.Frame(top_bar, bg=C_SURFACE,
-                       highlightbackground=C_LINE_200, highlightthickness=1, bd=0)
-        seg.pack(side="left")
-
-        def _hbtn(text, mode):
-            active = self.history_mode.get() == mode
-            btn = tk.Button(
-                seg, text=text,
-                bg=C_BLUE_050 if active else C_SURFACE,
-                fg=C_BLUE_800 if active else C_INK_600,
-                activebackground=C_BLUE_050, activeforeground=C_BLUE_800,
-                relief="flat", bd=0, font=self.FONTS["control"],
-                padx=SP["md"], pady=SP["xs"] + 1, cursor="hand2",
-                command=lambda m=mode: self._set_history_mode(m),
-            )
-            btn.pack(side="left")
-            return btn
-
-        self._hist_btn_checkouts = _hbtn("Checkouts", "checkouts")
-        tk.Frame(seg, bg=C_LINE_200, width=1).pack(side="left", fill="y")
-        self._hist_btn_plays = _hbtn("Plays", "plays")
-
+        # Plays used to have a second, read-only view here; the Plays tab now does it all.
         # ── Checkouts pane ───────────────────────────────────────────────────
         self._hist_checkouts_pane = ttk.Frame(frame)
 
@@ -3993,7 +4011,8 @@ class App(tk.Tk):
             "game": "Game", "member": "Friend", "out": "Checked Out",
             "due": "Due", "returned": "Returned", "notes": "Notes",
         }
-        self.history_tree = ttk.Treeview(self._hist_checkouts_pane, columns=cols, show="headings")
+        h_row = ttk.Frame(self._hist_checkouts_pane)
+        self.history_tree = ttk.Treeview(h_row, columns=cols, show="headings")
         self.history_tree.heading("game",     text="Game",        anchor="center")
         self.history_tree.heading("member",   text="Friend",      anchor="center")
         self.history_tree.heading("out",      text="Checked Out", anchor="center")
@@ -4009,10 +4028,16 @@ class App(tk.Tk):
         self.history_tree.column("notes",    width=180, anchor="center")
         self.history_tree.tag_configure("overdue", foreground=C_DR_TEXT,
                                         font=self.FONTS["body_strong"])
-        self.history_tree.pack(fill="both", expand=True, pady=(SP["md"], 0))
+        h_row.pack(fill="both", expand=True, pady=(SP["md"], 0))
+        self.history_tree.pack(side="left", fill="both", expand=True)
+        h_vsb = ttk.Scrollbar(h_row, orient="vertical", command=self.history_tree.yview)
+        self.history_tree.configure(yscrollcommand=h_vsb.set)
+        h_vsb.pack(side="right", fill="y")
         self.history_tree.bind("<Double-1>", self._on_history_double_click)
         self.history_tree.bind("<Button-3>", self._on_history_right_click)
         self._add_column_chooser(self.history_tree, "history_checkouts")
+        self._tidy_table(self.history_tree, left=("game", "member", "notes"),
+                         fit={"out": DATE_SAMPLE, "due": "⚠ " + DATE_SAMPLE, "returned": "⬤ still out"})
         self.history_tree.bind("<Return>",   self._on_history_return)
         # Keyboard equivalent of right-click, for users who can't/don't use a mouse.
         self.history_tree.bind("<App>",       self._on_history_menu_key)
@@ -4022,40 +4047,6 @@ class App(tk.Tk):
                   style="Muted.TLabel").pack(anchor="w", pady=(SP["xs"], 0))
 
         self._hist_checkouts_pane.pack(fill="both", expand=True)
-
-        # ── Plays pane (read-only; log/edit on the Plays tab) ────────────────
-        self._hist_plays_pane = ttk.Frame(frame)
-
-        pcols = ("game", "date", "players", "winner", "duration")
-        self._history_plays_headings = {
-            "game": "Game", "date": "Date", "players": "Players",
-            "winner": "Winner", "duration": "Duration",
-        }
-        p_tree_row = ttk.Frame(self._hist_plays_pane)
-        p_tree_row.pack(fill="both", expand=True, pady=(SP["sm"], 0))
-        self.history_plays_tree = ttk.Treeview(
-            p_tree_row, columns=pcols, show="headings")
-        self.history_plays_tree.heading("game",     text="Game",     anchor="center")
-        self.history_plays_tree.heading("date",     text="Date",     anchor="center")
-        self.history_plays_tree.heading("players",  text="Players",  anchor="center")
-        self.history_plays_tree.heading("winner",   text="Winner",   anchor="center")
-        self.history_plays_tree.heading("duration", text="Duration", anchor="center")
-        self._make_sortable(self.history_plays_tree, self._history_plays_headings)
-        self._add_column_chooser(self.history_plays_tree, "history_plays")
-        self.history_plays_tree.column("game",     width=220, anchor="center")
-        self.history_plays_tree.column("date",     width=110, anchor="center", stretch=False)
-        self.history_plays_tree.column("players",  width=240, anchor="center")
-        self.history_plays_tree.column("winner",   width=150, anchor="center", stretch=False)
-        self.history_plays_tree.column("duration", width=90,  anchor="center", stretch=False)
-        p_vsb = ttk.Scrollbar(p_tree_row, orient="vertical",
-                               command=self.history_plays_tree.yview)
-        self.history_plays_tree.configure(yscrollcommand=p_vsb.set)
-        self.history_plays_tree.pack(side="left", fill="both", expand=True)
-        p_vsb.pack(side="right", fill="y")
-        ttk.Label(self._hist_plays_pane,
-                  text="Use the Plays tab to log or edit plays.",
-                  style="Muted.TLabel").pack(anchor="w", pady=(SP["xs"], 0))
-        # not packed — shown when mode == "plays"
 
     def refresh_history(self) -> None:
         self.history_tree.delete(*self.history_tree.get_children())
@@ -4101,48 +4092,6 @@ class App(tk.Tk):
                 "returned": r["returned_at"] or "",
             }
         self._reapply_sort(self.history_tree, self._history_headings)
-
-    def _set_history_mode(self, mode: str) -> None:
-        self.history_mode.set(mode)
-        is_plays = mode == "plays"
-        for btn, m in [
-            (self._hist_btn_checkouts, "checkouts"),
-            (self._hist_btn_plays,     "plays"),
-        ]:
-            active = m == mode
-            btn.configure(
-                bg=C_BLUE_050 if active else C_SURFACE,
-                fg=C_BLUE_800 if active else C_INK_600,
-            )
-        if is_plays:
-            self._hist_checkouts_pane.pack_forget()
-            self._hist_plays_pane.pack(fill="both", expand=True)
-            self._refresh_history_plays()
-        else:
-            self._hist_plays_pane.pack_forget()
-            self._hist_checkouts_pane.pack(fill="both", expand=True)
-            self.refresh_history()
-
-    def _refresh_history_plays(self) -> None:
-        self.history_plays_tree.delete(*self.history_plays_tree.get_children())
-        self._tv_rawdata[id(self.history_plays_tree)] = {}
-        with db.connect() as c:
-            rows = db.list_plays(c)
-        for r in rows:
-            duration = f"{r['duration_minutes']} min" if r["duration_minutes"] else "—"
-            iid = self.history_plays_tree.insert(
-                "", "end",
-                values=(
-                    r["game_name"],
-                    fmt_date(r["played_at"]),
-                    r["player_names"] or "",
-                    r["winner"] or "—",
-                    duration,
-                ),
-            )
-            # Sort "Date" by its real ISO value (the displayed text is US-format).
-            self._tv_rawdata[id(self.history_plays_tree)][iid] = {"date": r["played_at"] or ""}
-        self._reapply_sort(self.history_plays_tree, self._history_plays_headings)
 
     def _on_history_double_click(self, event: tk.Event) -> None:
         row = self.history_tree.identify_row(event.y)
@@ -6276,6 +6225,40 @@ class App(tk.Tk):
         ent.focus_set()
         win.grab_set()
 
+    def on_quick_lending(self) -> None:
+        """Dashboard quick action for both directions: ask Check out or Check in, unless
+        only one makes sense (nothing out, or everything you own is out)."""
+        with db.connect() as c:
+            n_out = len(db.currently_checked_out(c))
+            out_ids = {r[0] for r in c.execute("SELECT game_id FROM loans WHERE returned_at IS NULL")}
+            n_in = sum(1 for g in db.list_games(c) if g["own"] == 1 and g["bgg_id"] not in out_ids)
+        if n_out == 0:
+            self.on_quick_check_out()
+            return
+        if n_in == 0:
+            self.on_quick_check_in()
+            return
+        win = tk.Toplevel(self)
+        win.title("Lending")
+        win.transient(self)
+        win.resizable(False, False)
+        body = ttk.Frame(win, padding=self.SP["lg"])
+        body.pack(fill="both", expand=True)
+        ttk.Label(body, text=f"{n_out} game{'s' if n_out != 1 else ''} checked out.").pack(anchor="w", pady=(0, self.SP["md"]))
+
+        def _go(fn):
+            win.destroy()
+            fn()
+        first = ttk.Button(body, text="📤  Check out a game…", command=lambda: _go(self.on_quick_check_out))
+        first.pack(fill="x")
+        ttk.Button(body, text="📥  Check in a game…", style="Ghost.TButton",
+                   command=lambda: _go(self.on_quick_check_in)).pack(fill="x", pady=(self.SP["sm"], 0))
+        ttk.Button(body, text="Cancel", style="Quiet.TButton", command=win.destroy
+                   ).pack(anchor="e", pady=(self.SP["md"], 0))
+        win.bind("<Escape>", lambda *_: win.destroy())
+        win.grab_set()
+        first.focus_set()
+
     def on_quick_check_out(self) -> None:
         """Dashboard quick action: choose an owned game that's on the shelf, then check it out."""
         with db.connect() as c:
@@ -6440,58 +6423,82 @@ class App(tk.Tk):
         ttk.Label(frame, text="Plays", style="Section.TLabel").pack(anchor="w")
         ttk.Separator(frame, orient="horizontal").pack(fill="x", pady=(SP["xs"], SP["md"]))
 
-        # Two rows so nothing gets cut off on a narrower window or at larger text sizes:
-        # actions on the play first, then filtering and the other views.
-        actions = ttk.Frame(frame)
-        actions.pack(fill="x", pady=(0, SP["xs"]))
-        controls = ttk.Frame(frame)
-        controls.pack(fill="x", pady=(0, SP["sm"]))
+        # Row 1: what you can do to a play, plus which view to show.
+        # Row 2: one set of filters shared by the Play Log and Stats views.
+        actions = self._plays_actions = ttk.Frame(frame)
+        actions.pack(fill="x", pady=(0, SP["sm"]))
+        self._plays_filter_bar = ttk.Frame(frame)
+        self._plays_filter_bar.pack(fill="x", pady=(0, SP["sm"]))
+
+        # Shared filter state (Play Log + Stats).
+        self._stats_period = tk.StringVar(value="all")
+        self._stats_query = tk.StringVar(value="")
+        self._stats_game_var = tk.StringVar(value=self._STATS_ANY_GAME)
+        self._stats_friend_var = tk.StringVar(value=self._STATS_ANY_FRIEND)
+        self._stats_game_ids: dict = {}
+        self._stats_after = None
+        self.plays_game_var = self._stats_game_var   # older name, same filter
 
         # Primary action first; everything else is Ghost / Quiet
         ttk.Button(actions, text="Log Play…", command=lambda: self.on_log_play(
             {"name": self.plays_game_var.get()}
-            if self.plays_game_var.get().strip() not in ("", "All games") else None
+            if self.plays_game_var.get() in self._stats_game_ids else None
         )).pack(side="left")
         ttk.Button(actions, text="Edit selected", style="Ghost.TButton",
                    command=self.on_edit_play).pack(side="left", padx=(SP["sm"], 0))
         ttk.Button(actions, text="Duplicate selected", style="Ghost.TButton",
                    command=self.on_duplicate_play).pack(side="left", padx=(SP["sm"], 0))
         ttk.Button(actions, text="Delete selected", style="Danger.TButton",
-                   command=self.on_delete_play).pack(side="right")
-
-        ttk.Label(controls, text="FILTER BY GAME", style="Filter.TLabel"
-                  ).pack(side="left", padx=(0, SP["xs"]))
-        # Starts empty (unfiltered) rather than pre-filled with "All games" — "All games" is
-        # still a valid thing to type/pick, it's just no longer the default shown text.
-        self.plays_game_var = tk.StringVar(value="")
-        self.plays_game_cb = _AutocompleteEntry(
-            controls, ["All games"], textvariable=self.plays_game_var, width=30,
-            on_select=lambda: self.refresh_plays(),
-        )
-        self.plays_game_cb.pack(side="left")
-        self.plays_game_cb.bind("<FocusOut>", lambda *_: self.refresh_plays(), add="+")
-
-        ttk.Button(controls, text="Clear filter", style="Quiet.TButton",
-                   command=lambda: [self.plays_game_var.set(""), self.refresh_plays()]
-                   ).pack(side="left", padx=(SP["xs"], 0))
+                   command=self.on_delete_play).pack(side="left", padx=(SP["lg"], 0))
 
         self._lb_showing = False
-        self._lb_btn = ttk.Button(controls, text="🏆 Leaderboard", style="Ghost.TButton",
-                                  command=self._toggle_leaderboard)
-        self._lb_btn.pack(side="left", padx=(SP["sm"], 0))
-
         self._stats_showing = False
-        self._stats_btn = ttk.Button(controls, text="📊 Stats", style="Ghost.TButton",
-                                     command=self._toggle_stats)
-        self._stats_btn.pack(side="left", padx=(SP["xs"], 0))
+        self._plays_mode = tk.StringVar(value="log")
+        for i, (key, label) in enumerate((("stats", "📊 Stats"), ("leaderboard", "🏆 Leaderboard"),
+                                          ("log", "📋 Play Log"))):
+            ttk.Radiobutton(actions, text=label, value=key, variable=self._plays_mode,
+                            style="Toolbutton",
+                            command=lambda: self._show_plays_pane(self._plays_mode.get())
+                            ).pack(side="right", padx=(SP["xs"] if i else 0, 0))
 
+        bar = self._plays_filter_bar
+        ttk.Label(bar, text="SEARCH", style="Filter.TLabel").pack(side="left", padx=(0, SP["xs"]))
+        ttk.Entry(bar, textvariable=self._stats_query, width=22).pack(side="left")
+        self._stats_query.trace_add("write", lambda *_: self._stats_schedule())
+        ttk.Label(bar, text="GAME", style="Filter.TLabel").pack(side="left", padx=(SP["md"], SP["xs"]))
+        self._stats_game_cb = ttk.Combobox(bar, textvariable=self._stats_game_var, state="readonly",
+                                           width=26, values=[self._STATS_ANY_GAME])
+        self._stats_game_cb.pack(side="left")
+        self._stats_game_cb.bind("<<ComboboxSelected>>", lambda *_: self._refresh_plays_view())
+        ttk.Label(bar, text="FRIEND", style="Filter.TLabel").pack(side="left", padx=(SP["md"], SP["xs"]))
+        self._stats_friend_cb = ttk.Combobox(bar, textvariable=self._stats_friend_var, state="readonly",
+                                             width=18, values=[self._STATS_ANY_FRIEND])
+        self._stats_friend_cb.pack(side="left")
+        self._stats_friend_cb.bind("<<ComboboxSelected>>", lambda *_: self._refresh_plays_view())
+        ttk.Label(bar, text="WHEN", style="Filter.TLabel").pack(side="left", padx=(SP["md"], SP["xs"]))
+        self._period_labels = {"all": "All time", "year": "This year", "30d": "Last 30 days"}
+        self._period_var = tk.StringVar(value="All time")
+        period_cb = ttk.Combobox(bar, textvariable=self._period_var, state="readonly", width=13,
+                                 values=list(self._period_labels.values()))
+        period_cb.pack(side="left")
+
+        def _on_period(*_):
+            key = {v: k for k, v in self._period_labels.items()}[self._period_var.get()]
+            self._stats_period.set(key)
+            self._refresh_plays_view()
+        period_cb.bind("<<ComboboxSelected>>", _on_period)
+        ttk.Button(bar, text="Clear filters", style="Quiet.TButton",
+                   command=self._stats_clear).pack(side="left", padx=(SP["sm"], 0))
+
+        # Right end: Columns… on the Play Log, Share recap… on Stats.
         self._plays_cols_btn = ttk.Button(
-            controls, text="Columns…", style="Ghost.TButton",
+            bar, text="Columns…", style="Ghost.TButton",
             command=lambda: self._column_menu(self.plays_tree, "plays",
                                               self._plays_cols_btn.winfo_rootx(),
                                               self._plays_cols_btn.winfo_rooty()
                                               + self._plays_cols_btn.winfo_height()))
         self._plays_cols_btn.pack(side="right")
+        self._recap_btn = ttk.Button(bar, text="Share recap…", command=self._open_recap_dialog)
 
         # One-line "how often have I played this?" summary for the chosen game.
         self.plays_summary_var = tk.StringVar(value="")
@@ -6532,6 +6539,8 @@ class App(tk.Tk):
         self.plays_tree.pack(side="left", fill="both", expand=True)
         vsb.pack(side="left", fill="y")
         self._add_column_chooser(self.plays_tree, "plays")
+        self._tidy_table(self.plays_tree, left=("game", "players", "winner", "scores", "notes"),
+                         fit={"date": DATE_SAMPLE, "duration": "120 min"})
         self.plays_tree.bind("<Double-1>", lambda *_: self.on_edit_play())
         self.plays_tree.bind("<Return>",   lambda *_: self.on_edit_play())
 
@@ -6557,47 +6566,11 @@ class App(tk.Tk):
             self._ribbon_photos: dict = {}
 
         # ── Stats pane (hidden until toggled) ────────────────────────────
-        self._stats_period = tk.StringVar(value="all")
-        self._stats_query = tk.StringVar(value="")
-        self._stats_game_var = tk.StringVar(value=self._STATS_ANY_GAME)
-        self._stats_friend_var = tk.StringVar(value=self._STATS_ANY_FRIEND)
-        self._stats_game_ids: dict = {}
-        self._stats_after = None
+        # Its filters are the shared bar above; only the count line lives here.
         self._stats_count_var = tk.StringVar(value="")
         self._stats_pane = ttk.Frame(frame)
-
-        # Fixed filter bar above the scrolling results, so typing in the search box
-        # isn't interrupted when the results below are rebuilt.
-        bar = ttk.Frame(self._stats_pane)
-        bar.pack(side="top", fill="x", padx=10, pady=(8, 2))
-        row1 = ttk.Frame(bar)
-        row1.pack(fill="x")
-        ttk.Label(row1, text="SEARCH", style="Filter.TLabel").pack(side="left", padx=(0, 4))
-        ttk.Entry(row1, textvariable=self._stats_query, width=28).pack(side="left")
-        self._stats_query.trace_add("write", lambda *_: self._stats_schedule())
-        for i, (key, label) in enumerate((("all", "All time"), ("year", "This year"),
-                                          ("30d", "Last 30 days"))):
-            ttk.Radiobutton(row1, text=label, value=key, variable=self._stats_period,
-                            style="Toolbutton", command=self._refresh_stats
-                            ).pack(side="left", padx=(14 if i == 0 else 6, 0))
-        row2 = ttk.Frame(bar)
-        row2.pack(fill="x", pady=(6, 0))
-        ttk.Label(row2, text="GAME", style="Filter.TLabel").pack(side="left", padx=(0, 4))
-        self._stats_game_cb = ttk.Combobox(row2, textvariable=self._stats_game_var, state="readonly",
-                                           width=26, values=[self._STATS_ANY_GAME])
-        self._stats_game_cb.pack(side="left")
-        self._stats_game_cb.bind("<<ComboboxSelected>>", lambda *_: self._refresh_stats())
-        ttk.Label(row2, text="FRIEND", style="Filter.TLabel").pack(side="left", padx=(12, 4))
-        self._stats_friend_cb = ttk.Combobox(row2, textvariable=self._stats_friend_var, state="readonly",
-                                             width=18, values=[self._STATS_ANY_FRIEND])
-        self._stats_friend_cb.pack(side="left")
-        self._stats_friend_cb.bind("<<ComboboxSelected>>", lambda *_: self._refresh_stats())
-        ttk.Button(row2, text="Clear filters", style="Quiet.TButton",
-                   command=self._stats_clear).pack(side="left", padx=(12, 0))
-        ttk.Button(row2, text="Share recap…",
-                   command=self._open_recap_dialog).pack(side="right")
-        ttk.Label(bar, textvariable=self._stats_count_var, style="Muted.TLabel"
-                  ).pack(anchor="w", pady=(6, 0))
+        ttk.Label(self._stats_pane, textvariable=self._stats_count_var, style="Muted.TLabel"
+                  ).pack(side="top", anchor="w", padx=10, pady=(0, 4))
 
         st_vsb = ttk.Scrollbar(self._stats_pane, orient="vertical")
         st_vsb.pack(side="right", fill="y")
@@ -6617,10 +6590,39 @@ class App(tk.Tk):
     _STATS_ANY_FRIEND = "Any friend"
 
     def _stats_schedule(self) -> None:
-        """Refresh the Stats results shortly after the last keystroke in the search box."""
+        """Refresh the Play Log / Stats shortly after the last keystroke in the search box."""
         if self._stats_after is not None:
             self.after_cancel(self._stats_after)
-        self._stats_after = self.after(250, self._refresh_stats)
+        self._stats_after = self.after(250, self._refresh_plays_view)
+
+    def _refresh_plays_view(self) -> None:
+        """Re-apply the shared filters to whichever Plays view is showing."""
+        if self._stats_after is not None:
+            self.after_cancel(self._stats_after)
+            self._stats_after = None
+        if self._stats_showing:
+            self._refresh_stats()
+        else:
+            self.refresh_plays()
+
+    def _play_filters(self, plays) -> "play_stats.PlayFilters":
+        """Keep the Game / Friend pickers in step with the plays (dropping a stale choice),
+        and return the filters currently chosen."""
+        any_game, any_friend = self._STATS_ANY_GAME, self._STATS_ANY_FRIEND
+        self._stats_game_ids = {g["name"]: g["game_id"] for g in play_stats.most_played_games(plays)}
+        friends = play_stats.player_names_in(plays)
+        self._stats_game_cb.configure(values=[any_game] + sorted(self._stats_game_ids, key=str.lower))
+        self._stats_friend_cb.configure(values=[any_friend] + friends)
+        if self._stats_game_var.get() not in self._stats_game_ids:
+            self._stats_game_var.set(any_game)
+        if self._stats_friend_var.get() not in friends:
+            self._stats_friend_var.set(any_friend)
+        friend = self._stats_friend_var.get()
+        return play_stats.PlayFilters(
+            period=self._stats_period.get(),
+            game_id=self._stats_game_ids.get(self._stats_game_var.get()),
+            friend=None if friend == any_friend else friend,
+            query=self._stats_query.get())
 
     def _open_recap_dialog(self) -> None:
         """Preview and save a shareable picture of one month's or year's plays."""
@@ -6715,6 +6717,7 @@ class App(tk.Tk):
                 sb.pack(side="right", fill="y")
                 for name, note in rows:
                     tv.insert("", "end", values=(name, note))
+                self._stripe_rows(tv)
             # Size to the contents, whatever the text length or display scaling, so the list is never squeezed out.
             dlg.update_idletasks()
             dlg.geometry(f"{max(460, dlg.winfo_reqwidth())}x{min(dlg.winfo_reqheight(), dlg.winfo_screenheight() - 120)}")
@@ -6793,10 +6796,11 @@ class App(tk.Tk):
 
     def _stats_clear(self) -> None:
         self._stats_period.set("all")
+        self._period_var.set(self._period_labels["all"])
         self._stats_query.set("")
         self._stats_game_var.set(self._STATS_ANY_GAME)
         self._stats_friend_var.set(self._STATS_ANY_FRIEND)
-        self._refresh_stats()
+        self._refresh_plays_view()
 
     def _show_plays_pane(self, mode: str) -> None:
         """Show the 'log', 'leaderboard' or 'stats' pane of the Plays tab."""
@@ -6805,14 +6809,25 @@ class App(tk.Tk):
         self._stats_pane.pack_forget()
         self._lb_showing = mode == "leaderboard"
         self._stats_showing = mode == "stats"
-        self._lb_btn.configure(text="📋 Play Log" if self._lb_showing else "🏆 Leaderboard")
-        self._stats_btn.configure(text="📋 Play Log" if self._stats_showing else "📊 Stats")
+        self._plays_mode.set(mode)
+        # The leaderboard counts every win, so the filters only show for the log and Stats.
+        if mode == "leaderboard":
+            self._plays_filter_bar.pack_forget()
+        elif not self._plays_filter_bar.winfo_ismapped():
+            self._plays_filter_bar.pack(fill="x", pady=(0, self.SP["sm"]), after=self._plays_actions)
+        self._plays_cols_btn.pack_forget()
+        self._recap_btn.pack_forget()
+        (self._recap_btn if mode == "stats" else self._plays_cols_btn).pack(side="right")
+        if mode != "log":
+            self._plays_summary_lbl.pack_forget()
         {"log": self._plays_pane, "leaderboard": self._lb_pane,
          "stats": self._stats_pane}[mode].pack(fill="both", expand=True)
         if mode == "leaderboard":
             self._refresh_leaderboard()
         elif mode == "stats":
             self._refresh_stats()
+        else:
+            self.refresh_plays()
 
     def _toggle_leaderboard(self) -> None:
         self._show_plays_pane("log" if self._lb_showing else "leaderboard")
@@ -6876,23 +6891,7 @@ class App(tk.Tk):
             plays = db.list_plays(c)
         inner = self._stats_inner
 
-        # Keep the Game / Friend pickers in step with the data (and drop a stale selection).
-        any_game, any_friend = self._STATS_ANY_GAME, self._STATS_ANY_FRIEND
-        self._stats_game_ids = {g["name"]: g["game_id"] for g in play_stats.most_played_games(plays)}
-        friends = play_stats.player_names_in(plays)
-        self._stats_game_cb.configure(values=[any_game] + sorted(self._stats_game_ids, key=str.lower))
-        self._stats_friend_cb.configure(values=[any_friend] + friends)
-        if self._stats_game_var.get() not in self._stats_game_ids:
-            self._stats_game_var.set(any_game)
-        if self._stats_friend_var.get() not in friends:
-            self._stats_friend_var.set(any_friend)
-
-        friend = self._stats_friend_var.get()
-        flt = play_stats.PlayFilters(
-            period=self._stats_period.get(),
-            game_id=self._stats_game_ids.get(self._stats_game_var.get()),
-            friend=None if friend == any_friend else friend,
-            query=self._stats_query.get())
+        flt = self._play_filters(plays)
         filters_on = play_stats.has_play_filters(flt)
         stat_plays = play_stats.filter_plays(plays, flt)
         year_plays = play_stats.plays_this_year(plays)
@@ -7076,25 +7075,15 @@ class App(tk.Tk):
         self.plays_tree.delete(*self.plays_tree.get_children())
         self._tv_rawdata[id(self.plays_tree)] = {}
 
-        # Refresh the game-filter combobox list.
+        # Same filters as the Stats view (search, game, friend, when).
         with db.connect() as c:
-            games = db.list_games(c, owned_only=False)
-            game_names = ["All games"] + [g["name"] for g in games]
-            self._plays_game_map = {g["name"]: g["bgg_id"] for g in games}
-
-        self.plays_game_cb.set_suggestions(game_names)
-        chosen = self.plays_game_var.get().strip()
-        if chosen not in game_names and chosen != "":
-            chosen = ""
-            self.plays_game_var.set("")
-
-        game_id = self._plays_game_map.get(chosen) if chosen not in ("", "All games") else None
-
-        with db.connect() as c:
-            rows = db.list_plays(c, game_id=game_id)
+            all_plays = db.list_plays(c)
+            flt = self._play_filters(all_plays)
+            game_id = flt.game_id
+            rows = play_stats.filter_plays(all_plays, flt)
             summary = db.play_summary(c, game_id) if game_id is not None else None
 
-        if summary is None:
+        if summary is None or not self._plays_pane.winfo_ismapped():
             self.plays_summary_var.set("")
             self._plays_summary_lbl.pack_forget()
         else:

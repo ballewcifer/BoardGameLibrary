@@ -1,5 +1,14 @@
 # Release Notes
 
+## Desktop v7.8.0 - Lending tab, one set of Plays filters, easier-to-read tables
+
+- **History is now Lending**, showing checkouts only. Its read-only Plays list is gone, because the Plays tab shows every play and can filter, edit and hide columns.
+- **One Lending quick action** on the Dashboard replaces Check out and Check in. It asks which you want, or goes straight to the only one that makes sense.
+- **Plays filters on one line.** The buttons for a play (Log, Edit, Duplicate, Delete) and the Play Log / Leaderboard / Stats switch are on the top row. One filter row (search, game, friend, when) is shared by the Play Log and Stats, and fits on one line on a maximized window. The Play Log can now be filtered by friend, search and time period, not just game.
+- **Easier-to-read tables** everywhere (Games, Plays, Lending, Friends, the Dashboard and a friend's loan history). Text is left-aligned, every other row is lightly shaded in your theme's tint, rows are taller to suit your text size, and dates are never cut off.
+
+---
+
 ## Desktop v7.7.0 - Hide table columns, tidier Plays buttons
 
 - **Hide columns you don't need.** Right-click any column heading on the Games table, Plays, History or Friends and tick columns on or off. On Plays there's also a **Columns…** button. Your choice is remembered. The game or name column always stays.
