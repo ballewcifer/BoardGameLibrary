@@ -1064,7 +1064,7 @@ def top_winners(c: sqlite3.Connection, limit: int = 5) -> list[sqlite3.Row]:
         """
         SELECT winner, COUNT(*) AS win_count
         FROM plays
-        WHERE winner IS NOT NULL AND winner != ''
+        WHERE winner IS NOT NULL AND winner != '' AND LOWER(TRIM(winner)) != 'all'
         GROUP BY winner
         ORDER BY win_count DESC
         LIMIT ?

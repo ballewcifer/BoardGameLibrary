@@ -364,6 +364,14 @@ def fmt_time(minp: Optional[int], maxp: Optional[int], avg: Optional[int]) -> st
     return "?"
 
 
+def days_between(start: str, end: str):
+    """Whole days from one ISO date or timestamp to another, or "" if unknown."""
+    try:
+        return (datetime.fromisoformat(end[:10]) - datetime.fromisoformat(start[:10])).days
+    except (TypeError, ValueError):
+        return ""
+
+
 def fmt_date(iso: Optional[str]) -> str:
     if not iso:
         return ""
@@ -3728,23 +3736,27 @@ class App(tk.Tk):
         ttk.Button(row_actions, text="★ Favorite / unfavorite", style="Ghost.TButton",
                    command=self.on_toggle_favorite_member).pack(side="left", padx=(SP["sm"], 0))
 
-        cols = ("name", "bgg", "out", "since")
-        self._members_headings = {"name": "Name", "bgg": "BGG username",
-                                  "out": "Currently out", "since": "Friend since"}
+        cols = ("name", "bgg", "plays", "last", "out", "since")
+        self._members_headings = {"name": "Name", "bgg": "BGG username", "plays": "Plays",
+                                  "last": "Last played", "out": "Currently out", "since": "Friend since"}
         self.members_tree = ttk.Treeview(frame, columns=cols, show="headings")
         self.members_tree.heading("name", text="Name", anchor="center")
         self.members_tree.heading("bgg", text="BGG username", anchor="center")
+        self.members_tree.heading("plays", text="Plays", anchor="center")
+        self.members_tree.heading("last", text="Last played", anchor="center")
         self.members_tree.heading("out", text="Currently out", anchor="center")
         self.members_tree.heading("since", text="Friend since", anchor="center")
         self._make_sortable(self.members_tree, self._members_headings)
         self.members_tree.column("name", width=240, anchor="center")
         self.members_tree.column("bgg", width=180, anchor="center")
+        self.members_tree.column("plays", width=100, anchor="center")
+        self.members_tree.column("last", width=140, anchor="center")
         self.members_tree.column("out", width=120, anchor="center")
         self.members_tree.column("since", width=160, anchor="center")
         self.members_tree.pack(fill="both", expand=True, pady=(SP["md"], 0))
         self.members_tree.bind("<Double-1>", self._on_member_double_click)
         self._add_column_chooser(self.members_tree, "friends")
-        self._tidy_table(self.members_tree, left=("name", "bgg"), fit={"since": DATE_SAMPLE})
+        self._tidy_table(self.members_tree, left=("name", "bgg"), fit={"since": DATE_SAMPLE, "last": DATE_SAMPLE})
         self.members_tree.bind("<Return>",   self._on_member_return)
         # Section headings are labels, not friends: they can't be selected.
         self.members_tree.tag_configure("section", font=self.FONTS["body_strong"],
@@ -3761,6 +3773,7 @@ class App(tk.Tk):
         self._tv_rawdata[id(self.members_tree)] = {}
         with db.connect() as c:
             users = db.list_users(c)
+            played = play_stats.friend_play_counts(db.list_plays(c))
             counts = {
                 row["user_id"]: row["n"]
                 for row in c.execute(
@@ -3769,11 +3782,13 @@ class App(tk.Tk):
             }
         for u in users:
             iid = str(u["id"])
+            full = f"{u['first_name']} {u['last_name']}".strip()
+            plays, last = played.get(full.lower(), (0, ""))
             self.members_tree.insert(
                 "",
                 "end",
                 iid=iid,
-                values=(f"{u['first_name']} {u['last_name']}".strip(), u["bgg_username"] or "",
+                values=(full, u["bgg_username"] or "", plays, fmt_date(last) or "—",
                         counts.get(u["id"], 0), fmt_date(u["created_at"])),
             )
             # Sort "Name" by last name (then first), and "Member since" by its
@@ -3782,6 +3797,7 @@ class App(tk.Tk):
                 "name": (u["last_name"].lower(), u["first_name"].lower()),
                 "bgg": (u["bgg_username"] or "").lower(),
                 "since": u["created_at"] or "",
+                "last": last,
             }
         self._favorite_friends = {str(u["id"]) for u in users if u["is_favorite"]}
         self._reapply_sort(self.members_tree, self._members_headings)
@@ -4057,10 +4073,10 @@ class App(tk.Tk):
         ttk.Radiobutton(controls, text="Returned", variable=self.history_filter, value="closed",
                         command=self.refresh_history).pack(side="left", padx=SP["xs"])
 
-        cols = ("game", "member", "out", "due", "returned", "notes")
+        cols = ("game", "member", "out", "due", "returned", "days", "notes")
         self._history_headings = {
             "game": "Game", "member": "Friend", "out": "Checked Out",
-            "due": "Due", "returned": "Returned", "notes": "Notes",
+            "due": "Due", "returned": "Returned", "days": "Days out", "notes": "Notes",
         }
         h_row = ttk.Frame(self._hist_checkouts_pane)
         self.history_tree = ttk.Treeview(h_row, columns=cols, show="headings")
@@ -4069,6 +4085,7 @@ class App(tk.Tk):
         self.history_tree.heading("out",      text="Checked Out", anchor="center")
         self.history_tree.heading("due",      text="Due",         anchor="center")
         self.history_tree.heading("returned", text="Returned",    anchor="center")
+        self.history_tree.heading("days",     text="Days out",    anchor="center")
         self.history_tree.heading("notes",    text="Notes",       anchor="center")
         self._make_sortable(self.history_tree, self._history_headings)
         self.history_tree.column("game",     width=220, anchor="center")
@@ -4076,6 +4093,7 @@ class App(tk.Tk):
         self.history_tree.column("out",      width=110, anchor="center")
         self.history_tree.column("due",      width=90,  anchor="center")
         self.history_tree.column("returned", width=110, anchor="center")
+        self.history_tree.column("days",     width=90,  anchor="center")
         self.history_tree.column("notes",    width=180, anchor="center")
         self.history_tree.tag_configure("overdue", foreground=C_DR_TEXT,
                                         font=self.FONTS["body_strong"])
@@ -4088,7 +4106,8 @@ class App(tk.Tk):
         self.history_tree.bind("<Button-3>", self._on_history_right_click)
         self._add_column_chooser(self.history_tree, "history_checkouts")
         self._tidy_table(self.history_tree, left=("game", "member", "notes"),
-                         fit={"out": DATE_SAMPLE, "due": "⚠ " + DATE_SAMPLE, "returned": "⬤ still out"})
+                         fit={"out": DATE_SAMPLE, "due": "⚠ " + DATE_SAMPLE, "returned": "⬤ still out",
+                              "days": "9999"})
         self.history_tree.bind("<Return>",   self._on_history_return)
         # Keyboard equivalent of right-click, for users who can't/don't use a mouse.
         self.history_tree.bind("<App>",       self._on_history_menu_key)
@@ -4130,6 +4149,7 @@ class App(tk.Tk):
                     fmt_date(r["checked_out_at"]),
                     due_str,
                     fmt_date(r["returned_at"]) or "⬤ still out",
+                    days_between(r["checked_out_at"], r["returned_at"] or str(today)),
                     r["notes"] or "",
                 ),
                 tags=("overdue",) if overdue else (),
@@ -6576,13 +6596,13 @@ class App(tk.Tk):
         self.plays_tree.heading("scores",   text="Scores",   anchor="center")
         self.plays_tree.heading("notes",    text="Notes",    anchor="center")
         self._make_sortable(self.plays_tree, self._plays_headings)
-        self.plays_tree.column("game",     width=190, anchor="center")
+        self.plays_tree.column("game",     width=290, anchor="center")
         self.plays_tree.column("date",     width=100, anchor="center")
-        self.plays_tree.column("players",  width=160, anchor="center")
-        self.plays_tree.column("winner",   width=110, anchor="center")
+        self.plays_tree.column("players",  width=450, anchor="center")
+        self.plays_tree.column("winner",   width=130, anchor="center")
         self.plays_tree.column("duration", width=80,  anchor="center")
-        self.plays_tree.column("scores",   width=150, anchor="center")
-        self.plays_tree.column("notes",    width=150, anchor="center")
+        self.plays_tree.column("scores",   width=420, anchor="center")
+        self.plays_tree.column("notes",    width=90, anchor="center")
 
         vsb = ttk.Scrollbar(self._plays_pane, orient="vertical",
                              command=self.plays_tree.yview)
@@ -6886,37 +6906,57 @@ class App(tk.Tk):
     def _toggle_stats(self) -> None:
         self._show_plays_pane("log" if self._stats_showing else "stats")
 
-    def _stats_row(self, parent, i: int, name: str, right: str, frac: float,
-                   sub: str = "", on_click=None) -> None:
-        """One ranked row of the Stats pane: medal (top 3) or number, name, count text, bar."""
+    # Column shares for the ranked tables: the name, then each value column.
+    RANK_W = 64
+
+    def _rank_grid(self, parent, bg, columns: int, pady: int) -> tk.Frame:
+        row = tk.Frame(parent, bg=bg, padx=8, pady=pady)
+        row.pack(fill="x", padx=6, pady=2)
+        row.columnconfigure(0, minsize=self.RANK_W)
+        row.columnconfigure(1, weight=3, uniform="rank")
+        for col in range(2, columns + 1):
+            row.columnconfigure(col, weight=2, uniform="rank")
+        return row
+
+    def _rank_cell(self, row, col: int, text: str, bg, font, color) -> None:
+        # width=1: the column share decides the width, so every row lines up.
+        tk.Label(row, text=text, bg=bg, font=font, foreground=color, anchor="w", width=1).grid(
+            row=0, column=col, sticky="ew", padx=(0, 12))
+
+    def _rank_header(self, parent, headings: tuple) -> None:
+        row = self._rank_grid(parent, C_BG, len(headings), 0)
+        for col, text in enumerate(("Rank",) + headings):
+            self._rank_cell(row, col, text, C_BG, ("Segoe UI", 9, "bold"), C_INK_500)
+
+    def _rank_row(self, parent, i: int, values: tuple, frac: float, on_click=None) -> None:
+        """One ranked row: medal (top 3) or number, name, then the value columns. The
+        first value column carries a bar showing its size against the leader."""
         ROW_COLORS = {0: "#fff8d6", 1: "#f2f2f2", 2: "#fdf0e6"}
         BAR_COLORS = {0: "#d4a017", 1: "#8a9ba8", 2: "#a0522d"}
         bg = ROW_COLORS.get(i, C_BG)
-        row = tk.Frame(parent, bg=bg, padx=8, pady=4)
-        row.pack(fill="x", padx=6, pady=2)
+        row = self._rank_grid(parent, bg, len(values), 4)
         if i < 3:
             key = (i, 44)
             if key not in self._ribbon_photos:
                 self._ribbon_photos[key] = self._make_ribbon_photo(i, 44)
-            tk.Label(row, image=self._ribbon_photos[key], bg=bg).pack(side="left", padx=(0, 8))
+            tk.Label(row, image=self._ribbon_photos[key], bg=bg).grid(row=0, column=0, sticky="w")
         else:
             tk.Label(row, text=str(i + 1), bg=bg, font=("Segoe UI", 11, "bold"),
-                     foreground=C_INK_500, width=4, anchor="center").pack(side="left", padx=(0, 8))
-        text = tk.Frame(row, bg=bg)
-        text.pack(side="left", expand=True, fill="x")
-        tk.Label(text, text=name, bg=bg, font=("Segoe UI", 11, "bold" if i < 3 else "normal"),
-                 anchor="w").pack(fill="x")
-        if sub:
-            tk.Label(text, text=sub, bg=bg, font=("Segoe UI", 9), foreground=C_INK_500,
-                     anchor="w").pack(fill="x")
-        info = tk.Frame(row, bg=bg)
-        info.pack(side="right", padx=(8, 0))
-        tk.Label(info, text=right, bg=bg, font=("Segoe UI", 9), foreground=C_INK_600).pack(anchor="e")
-        bar_bg = tk.Frame(info, bg=C_LINE_200, height=5, width=120)
-        bar_bg.pack(anchor="e")
-        bar_bg.pack_propagate(False)
-        tk.Frame(bar_bg, bg=BAR_COLORS.get(i, C_NAVY_900), width=int(max(0.0, min(1.0, frac)) * 120),
-                 height=5).place(x=0, y=0)
+                     foreground=C_INK_500, width=4, anchor="center").grid(row=0, column=0, sticky="w")
+        bold = "bold" if i < 3 else "normal"
+        for col, text in enumerate(values, start=1):
+            if col != 2:
+                self._rank_cell(row, col, text, bg, ("Segoe UI", 11, bold) if col == 1 else ("Segoe UI", 10),
+                                C_INK_900 if col == 1 else C_INK_600)
+                continue
+            cell = tk.Frame(row, bg=bg)
+            cell.grid(row=0, column=col, sticky="ew", padx=(0, 12))
+            tk.Label(cell, text=text, bg=bg, font=("Segoe UI", 10), foreground=C_INK_600).pack(anchor="w")
+            bar_bg = tk.Frame(cell, bg=C_LINE_200, height=5, width=120)
+            bar_bg.pack(anchor="w")
+            bar_bg.pack_propagate(False)
+            tk.Frame(bar_bg, bg=BAR_COLORS.get(i, C_NAVY_900), width=int(max(0.0, min(1.0, frac)) * 120),
+                     height=5).place(x=0, y=0)
         if on_click:
             def _bind(w):
                 w.bind("<Button-1>", lambda _e: on_click())
@@ -6962,11 +7002,15 @@ class App(tk.Tk):
             ttk.Label(inner, text=("No plays match these filters." if filters_on
                                    else "No plays logged yet."),
                       style="Muted.TLabel").pack(anchor="w", padx=10, pady=4)
+        if top:
+            self._rank_header(inner, ("Game", "Plays", "Last played", "Time played", "Top winner"))
         for i, g in enumerate(top):
-            self._stats_row(
-                inner, i, g["name"], f"{g['count']} play{'s' if g['count'] != 1 else ''}",
-                g["count"] / top[0]["count"], f"Last played {fmt_date(g['last_played'])}",
-                on_click=lambda n=g["name"]: self._stats_show_game(n))
+            hours, minutes = divmod(g["minutes"], 60)
+            spent = f"{hours} h {minutes:02d} min" if hours else (f"{minutes} min" if minutes else "—")
+            self._rank_row(
+                inner, i, (g["name"], str(g["count"]), fmt_date(g["last_played"]), spent,
+                           g["top_winner"] or "—"),
+                g["count"] / top[0]["count"], on_click=lambda n=g["name"]: self._stats_show_game(n))
 
         # ── Win rate ─────────────────────────────────────────────────────
         section("Win rate")
@@ -6978,9 +7022,11 @@ class App(tk.Tk):
             ttk.Label(inner, text=("No plays with a recorded winner match these filters." if filters_on
                                    else "Log a few plays with players and a winner to see win rates."),
                       style="Muted.TLabel").pack(anchor="w", padx=10, pady=4)
+        if ranked:
+            self._rank_header(inner, ("Player", "Win %", "Wins", "Plays"))
         for i, r in enumerate(ranked):
-            self._stats_row(inner, i, r["name"],
-                            f"{round(r['rate'] * 100)}%  ·  {r['wins']} of {r['plays']}", r["rate"])
+            self._rank_row(inner, i, (r["name"], f"{round(r['rate'] * 100)}%", str(r["wins"]),
+                                      str(r["plays"])), r["rate"])
         pending = len(records) - len(ranked)
         ttk.Label(inner, style="Muted.TLabel", wraplength=560, justify="left",
                   text=("Counts plays with a recorded winner; co-op “All” results are left out. "
@@ -7073,54 +7119,24 @@ class App(tk.Tk):
         self._lb_canvas.yview_moveto(0)
 
         with db.connect() as c:
-            rows = db.top_winners(c, limit=9999)
+            plays = db.list_plays(c)
+        rows = play_stats.leaderboard(plays)
+        shared = [p for p in plays if play_stats.is_coop_win(p["winner"])]
 
         if not rows:
             ttk.Label(self._lb_inner, text="No wins recorded yet.",
                       foreground=C_INK_500).pack(padx=20, pady=20)
-            return
-
-        max_wins = rows[0]["win_count"] if rows else 1
-        ROW_COLORS = {0: "#fff8d6", 1: "#f2f2f2", 2: "#fdf0e6"}
-        IMG_SIZE   = 44
-
-        for i, r in enumerate(rows):
-            bg = ROW_COLORS.get(i, C_BG)
-            row = tk.Frame(self._lb_inner, bg=bg, padx=8, pady=4)
-            row.pack(fill="x", padx=6, pady=2)
-
-            # Ribbon image or plain number
-            if i < 3:
-                key = (i, IMG_SIZE)
-                if key not in self._ribbon_photos:
-                    self._ribbon_photos[key] = self._make_ribbon_photo(i, IMG_SIZE)
-                ph = self._ribbon_photos[key]
-                tk.Label(row, image=ph, bg=bg).pack(side="left", padx=(0, 8))
-            else:
-                tk.Label(row, text=str(i + 1), bg=bg,
-                         font=("Segoe UI", 11, "bold"),
-                         foreground=C_INK_500, width=4,
-                         anchor="center").pack(side="left", padx=(0, 8))
-
-            # Name
-            tk.Label(row, text=r["winner"], bg=bg,
-                     font=("Segoe UI", 11, "bold" if i < 3 else "normal"),
-                     anchor="w").pack(side="left", expand=True, fill="x")
-
-            # Win count + bar
-            info = tk.Frame(row, bg=bg)
-            info.pack(side="right", padx=(8, 0))
-            wins = r["win_count"]
-            tk.Label(info, text=f"{wins} win{'s' if wins != 1 else ''}",
-                     bg=bg, font=("Segoe UI", 9),
-                     foreground=C_INK_600).pack(anchor="e")
-            bar_bg = tk.Frame(info, bg=C_LINE_200, height=5, width=120)
-            bar_bg.pack(anchor="e")
-            bar_bg.pack_propagate(False)
-            pct = int((wins / max_wins) * 120)
-            bar_colors = {0: "#d4a017", 1: "#8a9ba8", 2: "#a0522d"}
-            fill_color = bar_colors.get(i, C_NAVY_900)
-            tk.Frame(bar_bg, bg=fill_color, width=pct, height=5).place(x=0, y=0)
+        else:
+            self._rank_header(self._lb_inner, ("Player", "Wins", "Plays", "Win %", "Last win"))
+            for i, r in enumerate(rows):
+                self._rank_row(self._lb_inner, i, (r["name"], str(r["wins"]), str(r["plays"]),
+                                                   f"{round(r['rate'] * 100)}%", fmt_date(r["last_win"])),
+                               r["wins"] / rows[0]["wins"])
+        if shared:
+            last = max((p["played_at"] or "")[:10] for p in shared)
+            ttk.Label(self._lb_inner, style="Muted.TLabel",
+                      text=f"Co-op wins (everyone won): {len(shared)}  ·  last {fmt_date(last)}"
+                      ).pack(anchor="w", padx=14, pady=(10, 4))
 
     def refresh_plays(self) -> None:
         self.plays_tree.delete(*self.plays_tree.get_children())

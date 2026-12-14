@@ -70,6 +70,64 @@ def player_names_in(plays) -> list[str]:
     return sorted(seen.values(), key=str.lower)
 
 
+def _value(p, key):
+    try:
+        return p[key]
+    except (KeyError, IndexError):
+        return None
+
+
+def is_coop_win(winner) -> bool:
+    """"All" is recorded when everybody wins together, so it is not a player."""
+    return (winner or "").strip().lower() == "all"
+
+
+def _top_winner(plays) -> str:
+    """Who has won this game most: a name, "Tie", "Co-op" (only shared wins) or ""."""
+    wins: dict[str, list] = {}
+    for p in plays:
+        name = (p["winner"] or "").strip()
+        if name and not is_coop_win(name):
+            wins.setdefault(name.lower(), [name, 0])[1] += 1
+    if not wins:
+        return "Co-op" if any(is_coop_win(p["winner"]) for p in plays) else ""
+    best = max(n for _, n in wins.values())
+    leaders = [name for name, n in wins.values() if n == best]
+    return leaders[0] if len(leaders) == 1 else "Tie"
+
+
+def leaderboard(plays) -> list[dict]:
+    """Everyone who has won, most wins first. Shared ("All") wins are left out."""
+    records: dict[str, dict] = {}
+    for p in plays:
+        winner = (p["winner"] or "").strip()
+        if not winner or is_coop_win(winner):
+            continue
+        players = {n.lower(): n for n in _names(p["player_names"])}
+        players.setdefault(winner.lower(), winner)
+        for key, name in players.items():
+            rec = records.setdefault(key, {"name": name, "wins": 0, "plays": 0, "last_win": ""})
+            rec["plays"] += 1
+            if key == winner.lower():
+                rec["wins"] += 1
+                rec["last_win"] = max(rec["last_win"], _day(p))
+    out = [r for r in records.values() if r["wins"]]
+    for r in out:
+        r["rate"] = r["wins"] / r["plays"]
+    out.sort(key=lambda r: (-r["wins"], -r["rate"], r["name"].lower()))
+    return out
+
+
+def friend_play_counts(plays) -> dict[str, tuple[int, str]]:
+    """{lower-case name: (plays they were in, last day played)}."""
+    out: dict[str, tuple[int, str]] = {}
+    for p in plays:
+        for key in {n.lower() for n in _names(p["player_names"])}:
+            count, last = out.get(key, (0, ""))
+            out[key] = (count + 1, max(last, _day(p)))
+    return out
+
+
 def most_played_games(plays) -> list[dict]:
     """Every game with at least one play, most played first (ties: most recent, then name)."""
     games: dict[int, dict] = {}
@@ -83,6 +141,10 @@ def most_played_games(plays) -> list[dict]:
             games[p["game_id"]] = {"game_id": p["game_id"], "name": p["game_name"] or "Unknown game",
                                    "count": 1, "last_played": day}
     out = list(games.values())
+    for g in out:
+        rows = [p for p in plays if p["game_id"] == g["game_id"]]
+        g["minutes"] = sum(_value(p, "duration_minutes") or 0 for p in rows)
+        g["top_winner"] = _top_winner(rows)
     out.sort(key=lambda g: g["name"].lower())
     out.sort(key=lambda g: g["last_played"], reverse=True)
     out.sort(key=lambda g: g["count"], reverse=True)

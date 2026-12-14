@@ -4,6 +4,8 @@
 
 - **Star the friends you play with most.** They are listed in a Favorites section at the top of the Friends list, and come first when you pick players or choose who to lend a game to.
 - Favorites are kept in backups. Your existing library is unchanged.
+- **Leaderboard:** co-op "All" wins are no longer ranked as if "All" were a player; they are totalled separately.
+- **Desktop tables:** Leaderboard and Stats now have column headings and more detail (plays, win %, last win, time played, top winner). Friends shows plays and last played, Lending shows days out, and the Play log gives players and scores more room.
 
 ---
 
