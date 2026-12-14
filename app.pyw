@@ -7099,7 +7099,8 @@ class App(tk.Tk):
         label = str(rank + 1)
         font_sz = max(8, int(w * 0.36))
         font = None
-        for name in ("arialbd.ttf", "arial.ttf", "DejaVuSans-Bold.ttf"):
+        for name in ("arialbd.ttf", "/System/Library/Fonts/Supplemental/Arial Bold.ttf",   # Mac
+                     "arial.ttf", "DejaVuSans-Bold.ttf"):
             try:
                 font = ImageFont.truetype(name, font_sz)
                 break
