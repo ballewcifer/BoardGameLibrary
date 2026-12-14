@@ -3104,11 +3104,17 @@ class App(tk.Tk):
                 return (0, float(v))
             except (ValueError, TypeError):
                 return (1, v.lower())
+        friends = tree is getattr(self, "members_tree", None)
+        if friends:
+            self._drop_friend_headings()
         items = list(tree.get_children(""))
         items.sort(key=keyfn, reverse=reverse)
         for index, iid in enumerate(items):
             tree.move(iid, "", index)
-        self._stripe_rows(tree)
+        if friends:
+            self._group_friends()
+        else:
+            self._stripe_rows(tree)
 
     def _reapply_sort(self, tree: ttk.Treeview, base_headings: dict) -> None:
         """Re-apply the last sort for this tree after its rows were refreshed."""
@@ -3719,6 +3725,8 @@ class App(tk.Tk):
                    command=self.on_edit_member).pack(side="left")
         ttk.Button(row_actions, text="Remove selected", style="Ghost.TButton",
                    command=self.on_delete_member).pack(side="left", padx=(SP["sm"], 0))
+        ttk.Button(row_actions, text="★ Favorite / unfavorite", style="Ghost.TButton",
+                   command=self.on_toggle_favorite_member).pack(side="left", padx=(SP["sm"], 0))
 
         cols = ("name", "bgg", "out", "since")
         self._members_headings = {"name": "Name", "bgg": "BGG username",
@@ -3738,6 +3746,11 @@ class App(tk.Tk):
         self._add_column_chooser(self.members_tree, "friends")
         self._tidy_table(self.members_tree, left=("name", "bgg"), fit={"since": DATE_SAMPLE})
         self.members_tree.bind("<Return>",   self._on_member_return)
+        # Section headings are labels, not friends: they can't be selected.
+        self.members_tree.tag_configure("section", font=self.FONTS["body_strong"],
+                                        background=C_LINE_100)
+        self.members_tree.bind("<<TreeviewSelect>>", lambda *_: self.members_tree.selection_remove(
+            "sec_fav", "sec_other") if set(self.members_tree.selection()) & {"sec_fav", "sec_other"} else None)
 
         ttk.Label(frame, text="Double-click a friend to see their checkout history, "
                               "or select one and choose Edit selected to change their details.",
@@ -3770,7 +3783,45 @@ class App(tk.Tk):
                 "bgg": (u["bgg_username"] or "").lower(),
                 "since": u["created_at"] or "",
             }
+        self._favorite_friends = {str(u["id"]) for u in users if u["is_favorite"]}
         self._reapply_sort(self.members_tree, self._members_headings)
+        self._group_friends()
+
+    def _drop_friend_headings(self) -> None:
+        for iid in ("sec_fav", "sec_other"):
+            if self.members_tree.exists(iid):
+                self.members_tree.delete(iid)
+
+    def _group_friends(self) -> None:
+        """Favorites first under their own heading, keeping the current sort order
+        inside each group. With no favorites it stays one plain list."""
+        tree = self.members_tree
+        self._drop_friend_headings()
+        rows = list(tree.get_children(""))
+        favorites = [i for i in rows if i in getattr(self, "_favorite_friends", set())]
+        if favorites:
+            others = [i for i in rows if i not in favorites]
+            for index, iid in enumerate(favorites + others):
+                tree.move(iid, "", index)
+            tree.insert("", 0, iid="sec_fav", values=("★ Favorites", "", "", ""), tags=("section",))
+            if others:
+                tree.insert("", len(favorites) + 1, iid="sec_other",
+                            values=("Other friends", "", "", ""), tags=("section",))
+        self._stripe_rows(tree)
+
+    def on_toggle_favorite_member(self) -> None:
+        sel = [i for i in self.members_tree.selection() if i.isdigit()]
+        if not sel:
+            messagebox.showinfo("Favorite friends", "Select one or more friends first.")
+            return
+        make = not all(i in self._favorite_friends for i in sel)
+        with db.connect() as c:
+            for iid in sel:
+                db.set_user_favorite(c, int(iid), make)
+        self.refresh_members()
+        self.members_tree.selection_set(sel)
+        self.members_tree.see(sel[0])
+        self.status("Added to favorites." if make else "Removed from favorites.")
 
     def on_add_member(self) -> None:
         first = self.first_name_var.get().strip()
@@ -3873,15 +3924,15 @@ class App(tk.Tk):
 
     def _on_member_double_click(self, event: tk.Event) -> None:
         row = self.members_tree.identify_row(event.y)
-        if not row:
+        if not row.isdigit():
             return
         self.members_tree.selection_set(row)
         self._show_member_checkouts(int(row))
 
     def _on_member_return(self, event: tk.Event) -> None:
         """Keyboard equivalent of double-click — opens the focused member's history."""
-        row = self.members_tree.focus() or (self.members_tree.selection() or (None,))[0]
-        if not row:
+        row = self.members_tree.focus() or (self.members_tree.selection() or ("",))[0]
+        if not row.isdigit():
             return
         self.members_tree.selection_set(row)
         self._show_member_checkouts(int(row))

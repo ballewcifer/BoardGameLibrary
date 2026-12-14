@@ -1,5 +1,12 @@
 # Release Notes
 
+## Desktop v7.9.0 - Favorite friends
+
+- **Star the friends you play with most.** They are listed in a Favorites section at the top of the Friends list, and come first when you pick players or choose who to lend a game to.
+- Favorites are kept in backups. Your existing library is unchanged.
+
+---
+
 ## Desktop v7.8.0 - Lending tab, one set of Plays filters, easier-to-read tables
 
 - **History is now Lending**, showing checkouts only. Its read-only Plays list is gone, because the Plays tab shows every play and can filter, edit and hide columns.

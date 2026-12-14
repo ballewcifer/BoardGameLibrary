@@ -128,6 +128,8 @@ MIGRATIONS = [
     # (a game with zero plays may have been played before the app existed);
     # cleared automatically when a play is logged for the game.
     "ALTER TABLE games ADD COLUMN is_unplayed INTEGER DEFAULT 0",
+    # Favorite friends are listed first, in their own section.
+    "ALTER TABLE users ADD COLUMN is_favorite INTEGER DEFAULT 0",
 ]
 
 
@@ -769,8 +771,13 @@ def validate_friend(c: sqlite3.Connection, first_name: str, last_name: str,
 
 def list_users(c: sqlite3.Connection) -> list[sqlite3.Row]:
     return c.execute(
-        "SELECT * FROM users ORDER BY last_name COLLATE NOCASE, first_name COLLATE NOCASE"
+        "SELECT * FROM users ORDER BY COALESCE(is_favorite, 0) DESC, "
+        "last_name COLLATE NOCASE, first_name COLLATE NOCASE"
     ).fetchall()
+
+
+def set_user_favorite(c: sqlite3.Connection, user_id: int, value: bool) -> None:
+    c.execute("UPDATE users SET is_favorite = ? WHERE id = ?", (1 if value else 0, user_id))
 
 
 def delete_user(c: sqlite3.Connection, user_id: int) -> None:
@@ -1242,13 +1249,16 @@ def restore_backup_tables(c: sqlite3.Connection, data: dict,
         ).fetchone()
         if row:
             user_id_map[m.get("id")] = row[0]
+            if m.get("is_favorite"):      # restoring can add a star, never remove one
+                c.execute("UPDATE users SET is_favorite = 1 WHERE id = ?", (row[0],))
             counts["skipped"] += 1
         else:
             cur = c.execute(
-                "INSERT INTO users (first_name, last_name, bgg_username, created_at) "
-                "VALUES (?, ?, ?, ?)",
+                "INSERT INTO users (first_name, last_name, bgg_username, created_at, is_favorite) "
+                "VALUES (?, ?, ?, ?, ?)",
                 ((m.get("first_name") or "").strip(), (m.get("last_name") or "").strip(),
-                 m.get("bgg_username") or None, m.get("created_at") or now_iso()),
+                 m.get("bgg_username") or None, m.get("created_at") or now_iso(),
+                 1 if m.get("is_favorite") else 0),
             )
             user_id_map[m.get("id")] = cur.lastrowid
             counts["members"] += 1
