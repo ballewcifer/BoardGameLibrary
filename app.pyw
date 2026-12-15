@@ -6709,7 +6709,6 @@ class App(tk.Tk):
         win.transient(self)
         win.configure(bg=C_BG)
         win.geometry("520x760")
-        win.minsize(420, 480)
 
         state = {"period": recap_stats.default_period(plays), "image": None, "photo": None,
                  "recap": None, "layout": {}}
@@ -6744,6 +6743,11 @@ class App(tk.Tk):
         ttk.Label(foot, text="Click a number to see what it means", style="Muted.TLabel"
                   ).pack(side="right", padx=12)
         win.bind("<Escape>", lambda *_: win.destroy())
+        # Wide enough for the whole footer (button, hint and Close) at any text size or display scaling.
+        win.update_idletasks()
+        need_w = max(520, foot.winfo_reqwidth() + 24)
+        win.geometry(f"{need_w}x760")
+        win.minsize(need_w, 480)
 
         def tile_at(event):
             """The number tile under the mouse in the preview, or None."""
