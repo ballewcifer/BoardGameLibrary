@@ -77,10 +77,10 @@ class DbCase(unittest.TestCase):
 
 
 class BackupExportTests(DbCase):
-    def test_export_is_v5_and_carries_the_whole_library(self):
+    def test_export_is_v6_and_carries_the_whole_library(self):
         self.seed_source()
         payload = self.export()
-        self.assertEqual(payload["version"], 5)
+        self.assertEqual(payload["version"], 6)
         self.assertEqual(len(payload["games"]), 4, "every game, not just manual ones")
         for key in ("members", "collections", "game_collections", "plays",
                     "loans", "customisations"):

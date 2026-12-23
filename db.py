@@ -87,6 +87,19 @@ CREATE TABLE IF NOT EXISTS game_collections (
     PRIMARY KEY (game_id, collection_id)
 );
 
+-- Named groups of friends ("Tuesday crew"), added to a play in one step.
+CREATE TABLE IF NOT EXISTS friend_groups (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    name        TEXT NOT NULL,
+    created_at  TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS friend_group_members (
+    group_id  INTEGER NOT NULL REFERENCES friend_groups(id) ON DELETE CASCADE,
+    user_id   INTEGER NOT NULL REFERENCES users(id)         ON DELETE CASCADE,
+    PRIMARY KEY (group_id, user_id)
+);
+
 CREATE INDEX IF NOT EXISTS idx_gc_collection ON game_collections(collection_id);
 CREATE INDEX IF NOT EXISTS idx_gc_game       ON game_collections(game_id);
 
@@ -784,6 +797,70 @@ def delete_user(c: sqlite3.Connection, user_id: int) -> None:
     c.execute("DELETE FROM users WHERE id = ?", (user_id,))
 
 
+# ---------- friend groups ----------
+
+def list_friend_groups(c: sqlite3.Connection) -> list[dict]:
+    """Every group, A to Z, each with ``user_ids`` (its friends). A friend who is
+    removed simply drops out of their groups."""
+    links: dict[int, list[int]] = {}
+    for row in c.execute("SELECT group_id, user_id FROM friend_group_members"):
+        links.setdefault(row["group_id"], []).append(row["user_id"])
+    return [
+        {"id": g["id"], "name": g["name"], "created_at": g["created_at"],
+         "user_ids": links.get(g["id"], [])}
+        for g in c.execute("SELECT * FROM friend_groups ORDER BY name COLLATE NOCASE")
+    ]
+
+
+def friend_group_name_taken(c: sqlite3.Connection, name: str, exclude_id: Optional[int] = None) -> bool:
+    row = c.execute(
+        "SELECT id FROM friend_groups WHERE name = ? COLLATE NOCASE AND id != ?",
+        (name.strip(), -1 if exclude_id is None else exclude_id)).fetchone()
+    return row is not None
+
+
+def _set_group_members(c: sqlite3.Connection, group_id: int, user_ids) -> None:
+    c.execute("DELETE FROM friend_group_members WHERE group_id = ?", (group_id,))
+    for uid in dict.fromkeys(user_ids):
+        c.execute("INSERT OR IGNORE INTO friend_group_members (group_id, user_id) VALUES (?, ?)",
+                  (group_id, uid))
+
+
+def validate_friend_group(c: sqlite3.Connection, name: str,
+                          exclude_id: Optional[int] = None) -> Optional[str]:
+    """Error text for a bad group name (missing, or already used), else None."""
+    clean = (name or "").strip()
+    if not clean:
+        return "A group needs a name."
+    if friend_group_name_taken(c, clean, exclude_id):
+        return "There is already a group with that name."
+    return None
+
+
+def add_friend_group(c: sqlite3.Connection, name: str, user_ids) -> int:
+    error = validate_friend_group(c, name)
+    if error:
+        raise ValueError(error)
+    cur = c.execute("INSERT INTO friend_groups (name, created_at) VALUES (?, ?)",
+                    (name.strip(), now_iso()))
+    _set_group_members(c, cur.lastrowid, user_ids)
+    return cur.lastrowid
+
+
+def update_friend_group(c: sqlite3.Connection, group_id: int, name: str, user_ids) -> None:
+    error = validate_friend_group(c, name, group_id)
+    if error:
+        raise ValueError(error)
+    c.execute("UPDATE friend_groups SET name = ? WHERE id = ?", (name.strip(), group_id))
+    _set_group_members(c, group_id, user_ids)
+
+
+def delete_friend_group(c: sqlite3.Connection, group_id: int) -> None:
+    """Removes only the group; the friends in it stay on the friends list."""
+    c.execute("DELETE FROM friend_group_members WHERE group_id = ?", (group_id,))
+    c.execute("DELETE FROM friend_groups WHERE id = ?", (group_id,))
+
+
 # ---------- loans ----------
 
 def open_loan_for_game(c: sqlite3.Connection, bgg_id: int) -> Optional[sqlite3.Row]:
@@ -1110,7 +1187,7 @@ def game_play_stats(c: sqlite3.Connection, bgg_id: int) -> dict:
 # (negative-id games). Custom cover photos are embedded as base64 on the
 # customisations — the raw image_path is never exported.
 
-BACKUP_VERSION = 5
+BACKUP_VERSION = 6
 
 
 def collect_backup_tables(c: sqlite3.Connection) -> dict:
@@ -1156,6 +1233,17 @@ def collect_backup_tables(c: sqlite3.Connection) -> dict:
               OR image_path IS NOT NULL OR own = 0 OR is_unplayed = 1
               OR (bgg_status IS NOT NULL AND bgg_status != 'own')""")]
 
+    # Groups of friends. Members go by name, not id, since ids differ between devices.
+    friend_groups = []
+    for g in c.execute("SELECT * FROM friend_groups ORDER BY id").fetchall():
+        friend_groups.append({
+            "name": g["name"], "created_at": g["created_at"],
+            "members": [dict(r) for r in c.execute(
+                "SELECT users.first_name, users.last_name FROM friend_group_members "
+                "JOIN users ON users.id = friend_group_members.user_id "
+                "WHERE friend_group_members.group_id = ? ORDER BY users.id", (g["id"],))],
+        })
+
     return {
         "members": members,
         "games": games,
@@ -1164,6 +1252,7 @@ def collect_backup_tables(c: sqlite3.Connection) -> dict:
         "plays": plays,
         "loans": loans,
         "customisations": customisations,
+        "friend_groups": friend_groups,
     }
 
 
@@ -1212,7 +1301,7 @@ def restore_backup_tables(c: sqlite3.Connection, data: dict,
     images_dir: where embedded custom cover photos are written; None skips them.
     """
     counts = {"games": 0, "collections": 0, "members": 0, "plays": 0, "loans": 0,
-              "customisations": 0, "skipped": 0, "no_game": 0}
+              "customisations": 0, "groups": 0, "skipped": 0, "no_game": 0}
 
     def game_exists(gid) -> bool:
         return gid is not None and c.execute(
@@ -1262,6 +1351,27 @@ def restore_backup_tables(c: sqlite3.Connection, data: dict,
             )
             user_id_map[m.get("id")] = cur.lastrowid
             counts["members"] += 1
+
+    # ── Friend groups ────────────────────────────────────────────────────────
+    # A group with the same name already here keeps its members and only gains
+    # the missing ones; nothing is ever removed.
+    for g in data.get("friend_groups") or []:
+        name = (g.get("name") or "").strip()
+        if not name:
+            continue
+        row = c.execute("SELECT id FROM friend_groups WHERE name = ? COLLATE NOCASE", (name,)).fetchone()
+        if row:
+            gid = row[0]
+        else:
+            gid = c.execute("INSERT INTO friend_groups (name, created_at) VALUES (?, ?)",
+                            (name, g.get("created_at") or now_iso())).lastrowid
+            counts["groups"] += 1
+        for m in g.get("members") or []:
+            u = c.execute("SELECT id FROM users WHERE first_name = ? AND last_name = ?",
+                          (m.get("first_name"), m.get("last_name"))).fetchone()
+            if u:
+                c.execute("INSERT OR IGNORE INTO friend_group_members (group_id, user_id) VALUES (?, ?)",
+                          (gid, u[0]))
 
     # ── Collections and which games are in them ──────────────────────────────
     coll_id_map: dict = {}
@@ -1384,8 +1494,10 @@ def summarize_import(counts: dict, sep: str = "\n") -> str:
         f"Plays: +{counts['plays']}",
         f"Loans: +{counts['loans']}",
         f"Game details applied: {counts['customisations']}",
-        f"Already here / skipped: {counts['skipped']}",
     ]
+    if counts.get("groups"):
+        lines.append(f"Friend groups: +{counts['groups']}")
+    lines.append(f"Already here / skipped: {counts['skipped']}")
     n = counts["no_game"]
     if n > 0:
         lines.append(

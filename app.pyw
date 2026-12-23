@@ -3735,6 +3735,8 @@ class App(tk.Tk):
                    command=self.on_delete_member).pack(side="left", padx=(SP["sm"], 0))
         ttk.Button(row_actions, text="★ Favorite / unfavorite", style="Ghost.TButton",
                    command=self.on_toggle_favorite_member).pack(side="left", padx=(SP["sm"], 0))
+        ttk.Button(row_actions, text="Groups…", style="Ghost.TButton",
+                   command=self.on_manage_groups).pack(side="left", padx=(SP["lg"], 0))
 
         cols = ("name", "bgg", "plays", "last", "out", "since")
         self._members_headings = {"name": "Name", "bgg": "BGG username", "plays": "Plays",
@@ -3838,6 +3840,120 @@ class App(tk.Tk):
         self.members_tree.selection_set(sel)
         self.members_tree.see(sel[0])
         self.status("Added to favorites." if make else "Removed from favorites.")
+
+    def on_manage_groups(self) -> None:
+        """Create, rename, edit and delete groups of friends ("Tuesday crew")."""
+        win = tk.Toplevel(self)
+        win.title("Friend groups")
+        win.transient(self)
+        win.resizable(False, False)
+        win.configure(bg=C_BG)
+        frame = ttk.Frame(win, padding=16)
+        frame.pack(fill="both", expand=True)
+        ttk.Label(frame, text='Make a group like "Tuesday crew", then add everyone in it to a play with one click.',
+                  foreground=C_INK_500, font=("Segoe UI", 8)).pack(anchor="w", pady=(0, 8))
+        listbox = tk.Listbox(frame, height=9, width=48, exportselection=False, activestyle="none",
+                             font=("Segoe UI", 10), relief="solid", borderwidth=1)
+        listbox.pack(fill="both", expand=True)
+        shown: list[dict] = []
+
+        def refresh() -> None:
+            shown.clear()
+            listbox.delete(0, "end")
+            with db.connect() as c:
+                shown.extend(db.list_friend_groups(c))
+                names = {u["id"]: f"{u['first_name']} {u['last_name']}".strip() for u in db.list_users(c)}
+            for g in shown:
+                n = len([i for i in g["user_ids"] if i in names])
+                listbox.insert("end", f"{g['name']}   ({n} friend{'s' if n != 1 else ''})")
+            if not shown:
+                listbox.insert("end", "No groups yet.")
+
+        def selected_group():
+            sel = listbox.curselection()
+            return shown[sel[0]] if sel and shown else None
+
+        def on_edit() -> None:
+            g = selected_group()
+            if g is None:
+                messagebox.showinfo("Friend groups", "Select a group first.", parent=win)
+                return
+            self._edit_group_dialog(win, g, refresh)
+
+        def on_delete() -> None:
+            g = selected_group()
+            if g is None:
+                messagebox.showinfo("Friend groups", "Select a group first.", parent=win)
+                return
+            if not messagebox.askyesno(
+                    "Delete group?",
+                    f'Delete "{g["name"]}"? The friends in it stay on your friends list.', parent=win):
+                return
+            with db.connect() as c:
+                db.delete_friend_group(c, g["id"])
+            refresh()
+
+        buttons = ttk.Frame(frame)
+        buttons.pack(fill="x", pady=(10, 0))
+        ttk.Button(buttons, text="New group…", command=lambda: self._edit_group_dialog(win, None, refresh)
+                   ).pack(side="left")
+        ttk.Button(buttons, text="Edit…", style="Ghost.TButton", command=on_edit).pack(side="left", padx=(8, 0))
+        ttk.Button(buttons, text="Delete", style="Ghost.TButton", command=on_delete).pack(side="left", padx=(8, 0))
+        ttk.Button(buttons, text="Close", style="Quiet.TButton", command=win.destroy).pack(side="right")
+        listbox.bind("<Double-1>", lambda *_: on_edit())
+        win.bind("<Escape>", lambda *_: win.destroy())
+        refresh()
+
+    def _edit_group_dialog(self, parent, group, on_done) -> None:
+        """Name a group and tick its friends. *group* is None for a new one."""
+        with db.connect() as c:
+            users = db.list_users(c)
+        win = tk.Toplevel(parent)
+        win.title("New group" if group is None else "Edit group")
+        win.transient(parent)
+        win.resizable(False, False)
+        win.configure(bg=C_BG)
+        frame = ttk.Frame(win, padding=16)
+        frame.pack(fill="both", expand=True)
+
+        ttk.Label(frame, text="Group name", font=("Segoe UI", 9, "bold")).pack(anchor="w")
+        name_var = tk.StringVar(value=group["name"] if group else "")
+        entry = ttk.Entry(frame, textvariable=name_var, width=36)
+        entry.pack(anchor="w", pady=(2, 10))
+        ttk.Label(frame, text="Friends in this group (click to tick or untick)",
+                  font=("Segoe UI", 9, "bold")).pack(anchor="w")
+        friends = tk.Listbox(frame, selectmode="multiple", height=10, width=40, exportselection=False,
+                             activestyle="none", font=("Segoe UI", 10), relief="solid", borderwidth=1)
+        friends.pack(anchor="w", pady=(2, 0))
+        members = set(group["user_ids"]) if group else set()
+        for i, u in enumerate(users):
+            star = "★ " if u["is_favorite"] else ""
+            friends.insert("end", f"{star}{u['first_name']} {u['last_name']}".strip())
+            if u["id"] in members:
+                friends.selection_set(i)
+
+        def save() -> None:
+            ids = [users[i]["id"] for i in friends.curselection()]
+            try:
+                with db.connect() as c:
+                    if group is None:
+                        db.add_friend_group(c, name_var.get(), ids)
+                    else:
+                        db.update_friend_group(c, group["id"], name_var.get(), ids)
+            except ValueError as exc:
+                messagebox.showerror("Can't save group", str(exc), parent=win)
+                return
+            win.destroy()
+            on_done()
+
+        buttons = ttk.Frame(frame)
+        buttons.pack(fill="x", pady=(12, 0))
+        ttk.Button(buttons, text="Save group", command=save).pack(side="left")
+        ttk.Button(buttons, text="Cancel", style="Quiet.TButton", command=win.destroy).pack(side="left", padx=(8, 0))
+        entry.bind("<Return>", lambda *_: save())
+        win.bind("<Escape>", lambda *_: win.destroy())
+        entry.focus_set()
+        win.grab_set()
 
     def on_add_member(self) -> None:
         first = self.first_name_var.get().strip()
@@ -7201,10 +7317,12 @@ class App(tk.Tk):
         with db.connect() as c:
             all_games = db.list_games(c, owned_only=False)
             all_users = db.list_users(c)
+            all_groups = db.list_friend_groups(c)
         if not all_games:
             messagebox.showinfo("No games", "Import your collection first.")
             return
         member_names = [f"{u['first_name']} {u['last_name']}".strip() for u in all_users]
+        name_by_id = {u["id"]: f"{u['first_name']} {u['last_name']}".strip() for u in all_users}
 
         prefill = play is not None
         editing = prefill and not duplicate
@@ -7317,6 +7435,25 @@ class App(tk.Tk):
         players_var = tk.StringVar(value=play["player_names"] or "" if prefill else "")
         _AutocompleteEntry(dialog, member_names, textvariable=players_var, multi=True,
                            width=36).grid(row=2, column=1, **pad)
+
+        # Groups of friends ("Tuesday crew"): one pick adds everyone in the group who isn't already listed.
+        group_choices = [(g["name"], [name_by_id[i] for i in g["user_ids"] if i in name_by_id])
+                         for g in all_groups]
+        group_choices = [(n, m) for n, m in group_choices if m]
+        if group_choices:
+            def _add_group(members: list[str]) -> None:
+                listed = [p.strip() for p in players_var.get().split(",") if p.strip()]
+                have = {p.casefold() for p in listed}
+                listed += [m for m in members if m.casefold() not in have]
+                players_var.set(", ".join(listed))
+
+            group_btn = ttk.Menubutton(dialog, text="Add a group")
+            group_menu = tk.Menu(group_btn, tearoff=0)
+            for gname, gmembers in group_choices:
+                group_menu.add_command(label=f"{gname}  ({len(gmembers)})",
+                                       command=lambda m=gmembers: _add_group(m))
+            group_btn["menu"] = group_menu
+            group_btn.grid(row=2, column=2, padx=(0, 12), pady=4, sticky="w")
 
         ttk.Label(dialog, text="Winner:", font=("Segoe UI", 9, "bold")).grid(row=3, column=0, **pad)
         winner_var = tk.StringVar(value=play["winner"] or "" if prefill else "")
