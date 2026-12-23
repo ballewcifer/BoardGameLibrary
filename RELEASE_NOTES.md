@@ -1,5 +1,14 @@
 # Release Notes
 
+## Desktop v8.0.0 - Friend groups
+
+- **Group the friends you play with.** Name a group like "Tuesday crew" and add everyone in it to a play in one tap. Create and edit groups from the Friends tab.
+- Removing a group never removes the friends in it. Groups are kept in backups, and your existing library is unchanged.
+- **Phones:** the star and trash buttons on each friend are further apart.
+- **Desktop:** the recap window is always wide enough for its buttons.
+
+---
+
 ## Desktop v7.9.0 - Favorite friends
 
 - **Star the friends you play with most.** They are listed in a Favorites section at the top of the Friends list, and come first when you pick players or choose who to lend a game to.
